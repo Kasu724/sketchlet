@@ -12,7 +12,28 @@ export const maxSamples = 1000000
 
 export type Tool = 'pen' | 'eraser'
 export type Sample = [x: number, y: number, pressure: number]
+export interface BrushTip {
+  width: number
+  height: number
+  /** Row-major 8-bit alpha, base64 encoded. Up to 256 by 256 pixels. */
+  alpha: string
+}
+export interface BrushSettings {
+  opacity: number
+  flow: number
+  hardness: number
+  spacing: number
+  roundness: number
+  angle: number
+  pressure: boolean
+  tip?: BrushTip
+}
+export interface BrushPreset extends BrushSettings {
+  name: string
+  size: number
+}
 export interface Stroke {
+  brush?: BrushSettings
   type: 'stroke'
   tool: Tool
   size: number
@@ -21,7 +42,7 @@ export interface Stroke {
 }
 export type Operation = Stroke | { type: 'clear' }
 export interface SketchDocument {
-  version: 1
+  version: 1 | 2
   width: 1200
   height: 900
   operations: Operation[]
@@ -32,7 +53,7 @@ export interface ExportOptions {
   background?: 'transparent' | string
 }
 export interface ChangeDetail {
-  version: 1
+  version: 1 | 2
   empty: boolean
   reason: 'stroke' | 'clear' | 'undo' | 'load'
 }
