@@ -1,0 +1,301 @@
+import { describe, expect, test, vi } from 'vitest'
+import { maxOperations, maxSamples, surface } from '../src/contract.js'
+import type { Operation, Sample, SketchDocument, Stroke } from '../src/contract.js'
+import { Drawing } from '../src/core/drawing.js'
+
+const pen = { tool: 'pen', size: 24, color: '#2855D9' } as const
+const eraser = { tool: 'eraser', size: 40, color: '#8246C7' } as const
+const center: Sample = [0.5, 0.5, 0.5]
+
+function stroke(samples: Sample[] = [center], brush: typeof pen | typeof eraser = pen): Stroke {
+  return { type: 'stroke', ...brush, samples }
+}
+
+function documentOf(...operations: Operation[]): SketchDocument {
+  return { version: 1, ...surface, operations }
+}
+
+function fakeCanvas() {
+  let width = 300
+  let height = 150
+  const backingAreas: number[] = []
+  const fills: { color: string, mode: string }[] = []
+  const dimensionsAtEncoding: [number, number][] = []
+  const canvas = {
+    get width() { return width },
+    set width(value: number) {
+      width = value
+      backingAreas.push(width * height)
+    },
+    get height() { return height },
+    set height(value: number) {
+      height = value
+      backingAreas.push(width * height)
+    },
+    getContext: vi.fn(),
+    ownerDocument: { createElement: vi.fn() },
+    toBlob: vi.fn((encode: BlobCallback, type: string) => {
+      dimensionsAtEncoding.push([width, height])
+      encode(new Blob([], { type }))
+    }),
+  }
+  const context = {
+    canvas,
+    fillStyle: '',
+    globalCompositeOperation: '',
+    save: vi.fn(),
+    restore: vi.fn(),
+    clearRect: vi.fn(),
+    setTransform: vi.fn(),
+    beginPath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
+    arc: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    closePath: vi.fn(),
+    fill: vi.fn(() => fills.push({ color: context.fillStyle, mode: context.globalCompositeOperation })),
+    fillRect: vi.fn(() => fills.push({ color: context.fillStyle, mode: context.globalCompositeOperation })),
+  }
+  canvas.getContext.mockReturnValue(context)
+  return {
+    backingAreas, canvas, context, dimensionsAtEncoding, fills,
+    element: canvas as unknown as HTMLCanvasElement,
+  }
+}
+
+describe('drawing history', () => {
+  test('stores independent float32 snapshots, including an active dot', () => {
+    const { element, context } = fakeCanvas()
+    const drawing = new Drawing(element)
+    expect(drawing.canUndo).toBe(false)
+    expect(drawing.empty).toBe(true)
+    expect(drawing.begin(eraser, center)).toBe(false)
+
+    const brush = { ...pen, size: 24 }
+    const sample: Sample = [1 / 3, 1, Number.NaN]
+    expect(drawing.begin(brush, sample)).toBe(true)
+    const snapshot = drawing.getDocument()
+    expect(snapshot).toEqual(documentOf({ ...stroke([[Math.fround(1 / 3), 1, 0.5]]), color: '#2855d9' }))
+    expect(drawing.empty).toBe(false)
+    expect(drawing.canUndo).toBe(true)
+    expect(context.arc.mock.calls[0].slice(0, 3)).toEqual([Math.fround(1 / 3) * 1200, 900, 12])
+
+    brush.size = 48
+    sample[0] = 0
+    snapshot.operations.length = 0
+    expect(drawing.begin(pen, center)).toBe(false)
+    drawing.append([2, -1, Number.POSITIVE_INFINITY])
+    expect(drawing.finish()).toBe(true)
+    expect(drawing.finish()).toBe(false)
+    expect(drawing.getDocument()).toEqual(documentOf({
+      ...stroke([[Math.fround(1 / 3), 1, 0.5], [1, 0, 0.5]]), color: '#2855d9',
+    }))
+  })
+
+  test('replays erasing in order and restores earlier operations when undoing clear', () => {
+    const { element, fills } = fakeCanvas()
+    const drawing = new Drawing(element)
+    expect(drawing.clear()).toBe(false)
+    drawing.begin(pen, center)
+    drawing.finish()
+    drawing.begin(eraser, center)
+    drawing.finish()
+    expect(drawing.empty).toBe(false)
+    expect(drawing.clear()).toBe(true)
+    expect(drawing.empty).toBe(true)
+    expect(drawing.clear()).toBe(false)
+    expect(drawing.begin(eraser, center)).toBe(false)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.empty).toBe(false)
+    expect(fills.slice(-2)).toEqual([
+      { color: '#2855d9', mode: 'source-over' },
+      { color: '#8246c7', mode: 'destination-out' },
+    ])
+
+    drawing.begin(pen, center)
+    drawing.finish()
+    expect(fills.at(-1)).toEqual({ color: '#2855d9', mode: 'source-over' })
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.canUndo).toBe(false)
+    expect(drawing.undo()).toBe(false)
+  })
+
+  test('rejects invalid loads atomically and replaces an active stroke on valid load', () => {
+    const { element, context } = fakeCanvas()
+    const drawing = new Drawing(element)
+    drawing.begin(pen, center)
+    const prior = drawing.getDocument()
+    const invalidDocuments = [
+      { ...prior, version: 2 },
+      { ...prior, width: 1600 },
+      documentOf(stroke(), { type: 'stroke', tool: 'pen', size: 1.5, color: '#123456', samples: [center] }),
+      documentOf({ ...stroke(), color: '#123456\n' }),
+      documentOf(stroke([[0, 0, 2]])),
+      documentOf(stroke([[0, 0, Number.NaN]])),
+      documentOf(stroke([])),
+      { ...prior, operations: [{ ...stroke(), samples: [[0, 0, 0.5, 0.5]] }] },
+      { ...prior, operations: [{ ...stroke(), tool: 'marker' }] },
+    ]
+    for (const invalid of invalidDocuments) {
+      expect(() => drawing.loadDocument(invalid)).toThrow()
+      expect(drawing.getDocument()).toEqual(prior)
+    }
+    expect(context.clearRect).not.toHaveBeenCalled()
+    drawing.append([0.25, 0.25, 0.5])
+    expect(drawing.finish()).toBe(true)
+
+    const loaded = documentOf(stroke(), { type: 'clear' }, stroke([[0, 0, 1]], eraser))
+    drawing.begin(pen, center)
+    drawing.loadDocument(loaded)
+    expect(drawing.finish()).toBe(false)
+    expect(drawing.empty).toBe(true)
+    expect(drawing.canUndo).toBe(true)
+    const replacement = drawing.getDocument()
+    loaded.operations.length = 0
+    drawing.loadDocument(replacement)
+    expect(drawing.getDocument()).toEqual(replacement)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.empty).toBe(false)
+  })
+
+  test('enforces the operation budget and the total sample budget', () => {
+    const { canvas, element } = fakeCanvas()
+    canvas.getContext.mockReturnValue(null)
+    const drawing = new Drawing(element)
+    const template = stroke()
+    const fullHistory = Array.from({ length: maxOperations }, () => template)
+    expect(() => drawing.loadDocument(documentOf(...fullHistory, stroke()))).toThrow(RangeError)
+    drawing.loadDocument(documentOf(...fullHistory))
+    expect(drawing.begin(pen, center)).toBe(false)
+    expect(drawing.clear()).toBe(false)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.begin(pen, center)).toBe(true)
+    drawing.finish()
+
+    const fullStroke = stroke(Array.from({ length: maxSamples }, () => center))
+    expect(() => drawing.loadDocument(documentOf(fullStroke, { type: 'clear' }, stroke()))).toThrow(RangeError)
+    drawing.loadDocument(documentOf(fullStroke))
+    expect(drawing.begin(pen, center)).toBe(false)
+    expect(drawing.clear()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.begin(pen, center)).toBe(true)
+  })
+})
+
+describe('drawing projection', () => {
+  test('activates variable diameter once and connects successive widths', () => {
+    const { element, context } = fakeCanvas()
+    const drawing = new Drawing(element)
+    drawing.begin(pen, [0.25, 0.25, 0.3])
+    drawing.append([0.5, 0.5, 0.35])
+    drawing.append([0.75, 0.75, 0.8])
+    expect(context.clearRect).toHaveBeenCalledTimes(1)
+    const arcs = context.arc.mock.calls
+    expect(arcs[0].slice(0, 3)).toEqual([300, 225, 12])
+    expect(arcs[1][2]).toBeCloseTo(9.6)
+    expect(arcs[2][2]).toBeCloseTo(10.2)
+    expect(arcs[3][2]).toBeCloseTo(15.6)
+    expect(context.moveTo).toHaveBeenCalledTimes(2)
+    expect(context.closePath).toHaveBeenCalledTimes(2)
+    drawing.finish()
+
+    context.arc.mockClear()
+    drawing.begin(eraser, [0.25, 0.75, 0.1])
+    drawing.append([0.75, 0.25, 0.9])
+    expect(context.clearRect).toHaveBeenCalledTimes(1)
+    expect(context.arc.mock.calls.map((call) => call[2])).toEqual([20, 20])
+
+    const restored = fakeCanvas()
+    new Drawing(restored.element).loadDocument(drawing.getDocument())
+    expect(restored.context.arc.mock.calls.map((call) => call[2])).toEqual([
+      arcs[1][2], arcs[2][2], arcs[3][2], 20, 20,
+    ])
+  })
+
+  test('preserves the document on resize and never expands both backing axes at once', () => {
+    const { backingAreas, element, context } = fakeCanvas()
+    const drawing = new Drawing(element)
+    drawing.begin(pen, center)
+    drawing.append([1, 0, 0.52])
+    const snapshot = drawing.getDocument()
+    drawing.resize(1200, 1200)
+    expect(context.setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, 0, 150)
+    expect(context.rect).toHaveBeenLastCalledWith(0, 0, 1200, 900)
+    expect(context.clip).toHaveBeenCalled()
+    expect(context.arc.mock.calls.map((call) => call[2])).toEqual([12, 12, 12, 12])
+    drawing.resize(1600, 2400)
+    drawing.resize(2400, 1600)
+    drawing.resize(1600, 2400)
+    const assignments = backingAreas.length
+    drawing.resize(1600, 2400)
+    expect(backingAreas).toHaveLength(assignments)
+    expect(Math.max(...backingAreas)).toBeLessThanOrEqual(4_000_000)
+    expect(drawing.getDocument()).toEqual(snapshot)
+  })
+})
+
+describe('PNG export', () => {
+  test('replays active ink and erasing above a solid background, then releases the export canvas', async () => {
+    const live = fakeCanvas()
+    const output = fakeCanvas()
+    live.canvas.ownerDocument.createElement.mockReturnValue(output.canvas)
+    const drawing = new Drawing(live.element)
+    drawing.begin(pen, center)
+    drawing.finish()
+    drawing.begin(eraser, center)
+    drawing.finish()
+    drawing.begin(pen, [0, 0, 0.5])
+    const before = drawing.getDocument()
+
+    const blob = await drawing.exportPng({ width: 400, height: 300, background: '#FFEEEE' })
+    expect(blob.type).toBe('image/png')
+    expect(output.dimensionsAtEncoding).toEqual([[400, 300]])
+    expect(output.fills).toEqual([
+      { color: '#2855d9', mode: 'source-over' },
+      { color: '#8246c7', mode: 'destination-out' },
+      { color: '#2855d9', mode: 'source-over' },
+      { color: '#ffeeee', mode: 'destination-over' },
+    ])
+    expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
+    expect(drawing.getDocument()).toEqual(before)
+    expect(drawing.finish()).toBe(true)
+  })
+
+  test('defaults to a transparent intrinsic export and rejects bad options before allocating', async () => {
+    const live = fakeCanvas()
+    const output = fakeCanvas()
+    live.canvas.ownerDocument.createElement.mockReturnValue(output.canvas)
+    const drawing = new Drawing(live.element)
+    for (const options of [
+      { width: 400 }, { height: 300 }, { width: 0, height: 0 }, { width: 4.4, height: 3.3 },
+      { width: 401, height: 300 }, { width: 2400, height: 1800 }, { background: 'red' }, { background: '#101010\n' },
+    ]) {
+      await expect(drawing.exportPng(options)).rejects.toThrow()
+    }
+    expect(live.canvas.ownerDocument.createElement).not.toHaveBeenCalled()
+    await expect(drawing.exportPng()).resolves.toBeInstanceOf(Blob)
+    expect(output.dimensionsAtEncoding).toEqual([[1200, 900]])
+    expect(output.context.fillRect).not.toHaveBeenCalled()
+    expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
+  })
+
+  test('releases the export surface when the context or encoded blob is unavailable', async () => {
+    const live = fakeCanvas()
+    const output = fakeCanvas()
+    live.canvas.ownerDocument.createElement.mockReturnValue(output.canvas)
+    const drawing = new Drawing(live.element)
+    output.canvas.getContext.mockReturnValue(null)
+    await expect(drawing.exportPng()).rejects.toThrow('2D context')
+    expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
+
+    output.canvas.getContext.mockReturnValue(output.context)
+    output.canvas.toBlob.mockImplementation((encode) => encode(null))
+    await expect(drawing.exportPng()).rejects.toThrow('encode')
+    expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
+  })
+})
