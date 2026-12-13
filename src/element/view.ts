@@ -38,8 +38,8 @@ export function createView(root: ShadowRoot, host: SketchletCanvas) {
           <input type="color" aria-label="Custom pen color" title="Custom pen color">
         </div>
         <div class="actions">
-          <button type="button" data-action="undo">${icon('undo')}Undo</button>
-          <button type="button" data-action="clear">${icon('clear')}Clear</button>
+          <button type="button" data-action="undo" title="Undo" aria-label="Undo">${icon('undo')}Undo</button>
+          <button type="button" data-action="clear" title="Clear" aria-label="Clear">${icon('clear')}Clear</button>
         </div>
       </div>
       <div class="paper">
@@ -145,7 +145,7 @@ export function createView(root: ShadowRoot, host: SketchletCanvas) {
       syncedTool = tool
       syncedSize = size
       preview.dataset.tool = tool
-      preview.style.setProperty('--diameter', Math.max(2, Math.min(28, size / 4)) + 'px')
+      preview.style.setProperty('--diameter', Math.min(28, 2.5 * Math.sqrt(size)) + 'px')
       preview.style.setProperty('--ink', host.color)
       color.value = host.color
       color.classList.toggle('is-custom', !swatches.some(swatch => swatch.dataset.color === host.color))

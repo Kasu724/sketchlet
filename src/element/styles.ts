@@ -13,6 +13,7 @@ export const styles = `
   }
 
   .pad {
+    container-type: inline-size;
     border-radius: var(--radius);
     overflow: clip;
     position: relative;
@@ -259,6 +260,22 @@ export const styles = `
   @media (pointer: coarse) {
     button, input[type="color"], input[type="range"], input[type="number"] { min-block-size: 44px }
     .swatch, input[type="color"] { inline-size: 40px }
+  }
+
+  /* Fit two rows on phones without changing keyboard order. */
+  @container (max-width: 480px) {
+    .toolbar { column-gap: 6px; padding-inline: 6px }
+    .tools button { padding-inline: 5px }
+    .size { flex: 1 1 128px; gap: 5px }
+    .colors { flex: 1 1 68%; justify-content: space-between }
+    .swatch, input[type="color"] { inline-size: clamp(28px, 9cqi, 40px) }
+    .actions button { padding: 0; font-size: 0; gap: 0; inline-size: clamp(34px, 11cqi, 44px) }
+    .actions svg { inline-size: 19px; block-size: 19px }
+  }
+
+  @container (max-width: 350px) {
+    .size > span:first-child { display: none }
+    .tools button { padding-inline: 3px }
   }
 
   @media (forced-colors: active) {
