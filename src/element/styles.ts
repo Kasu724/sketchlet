@@ -225,6 +225,29 @@ export const styles = `
     cursor: crosshair;
   }
 
+  /* A bounded host can reserve the toolbar's actual height, even when it wraps. */
+  :host([fit="contain"]) .pad {
+    display: grid;
+    block-size: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  :host([fit="contain"]) .paper {
+    container-type: size;
+    background: var(--sketchlet-mat, #edf0ee);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  :host([fit="contain"]) canvas {
+    inline-size: min(100cqw, 100cqh * 4 / 3);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+
+  :host([fit="contain"]) .hint {
+    max-inline-size: calc(min(100cqw, 100cqh * 4 / 3) - 16px);
+  }
+
   canvas[aria-disabled="true"] {
     touch-action: auto;
     cursor: default;
@@ -276,6 +299,13 @@ export const styles = `
   @container (max-width: 350px) {
     .size > span:first-child { display: none }
     .tools button { padding-inline: 3px }
+  }
+
+  @container (min-width: 250px) and (max-width: 295px) {
+    .toolbar { column-gap: 4px; padding-inline: 4px }
+    .size { flex-basis: 104px }
+    .swatch, input[type="color"] { inline-size: 24px }
+    .actions button { inline-size: 32px }
   }
 
   @media (forced-colors: active) {

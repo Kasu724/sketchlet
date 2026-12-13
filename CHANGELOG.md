@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-rc.3 · Local candidate
+
+- Added optional fit-to-panel sizing for fixed-height hosts and tightened the toolbar on narrow screens.
+
 ## 0.1.0-rc.2 · Local candidate
 
 - Added standalone PNG export for saved documents with optional blank-image detection. The element API and document format are unchanged.

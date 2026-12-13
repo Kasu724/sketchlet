@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.1.0-rc.2.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.1.0-rc.3.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -69,7 +69,7 @@ export default function Page() {
 
 ### Theme
 
-The canvas fills the available width. Constrain its parent to set a maximum. Inherited custom properties can theme the open Shadow DOM. Keep text and focus indicators legible. Surface color is a display preference and never becomes an export background automatically.
+By default the canvas fills the available width. In a fixed-height panel, set a definite height on the element and use `<sketchlet-canvas fit="contain" style="height: 480px"></sketchlet-canvas>`. The toolbar takes the space it needs and the 4:3 canvas fits the remaining area. Allow enough room for the controls to wrap. Set `--sketchlet-mat` to style the margins outside the drawing area. Constrain its parent to set a maximum. Inherited custom properties can theme the open Shadow DOM. Keep text and focus indicators legible. Surface color is a display preference and never becomes an export background automatically.
 
 ```css
 sketchlet-canvas {

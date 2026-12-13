@@ -206,3 +206,33 @@ test('the canvas and every toolbar control fit a narrow host and align in wide h
   expect(wide.fits).toBe(true)
   expect(wide.spread).toBeLessThan(8)
 })
+
+test('a bounded panel fits the sheet below the actual toolbar without clipping', async ({ page }) => {
+  const host = pad(page)
+  await canvas(page).click()
+  for (const [width, height] of [[266, 308], [540, 216], [900, 360], [330, 500]]) {
+    const layout = await host.evaluate((el: SketchletCanvas, [width, height]) => {
+      el.setAttribute('fit', 'contain')
+      el.style.width = width + 'px'
+      el.style.height = height + 'px'
+      const root = el.shadowRoot!
+      const paper = root.querySelector('canvas')!.getBoundingClientRect()
+      const bounds = el.getBoundingClientRect()
+      const tools = root.querySelector('.toolbar')!.getBoundingClientRect()
+      return {
+        fits: paper.bottom <= bounds.bottom + 0.1 && paper.right <= bounds.right + 0.1 &&
+          paper.top >= tools.bottom - 0.1 && paper.left >= bounds.left - 0.1,
+        width: paper.width, height: paper.height,
+        expected: Math.min(bounds.width, (bounds.height - tools.height) * 4 / 3),
+        operations: el.getDocument().operations.length,
+      }
+    }, [width, height])
+    expect(layout.fits).toBe(true)
+    expect(layout.width).toBeGreaterThan(110)
+    expect(layout.width).toBeCloseTo(layout.expected, 0)
+    expect(layout.height).toBeCloseTo(layout.width * 0.75, 0)
+    expect(layout.operations).toBe(1)
+  }
+  await host.evaluate((el: SketchletCanvas) => el.removeAttribute('fit'))
+  await expect(canvas(page)).toHaveCSS('width', '330px')
+})
