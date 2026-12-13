@@ -1,8 +1,9 @@
 import { maxOperations, maxSamples, surface } from '../contract.js'
 import type { ExportOptions, Sample, SketchDocument } from '../contract.js'
+import { readExportOptions, renderPng } from './export.js'
 import { readBrush, readDocument, snapshot, variesPressure, writeLiveSample } from './model.js'
 import type { Brush, PackedOperation, PackedStroke } from './model.js'
-import { readExportOptions, Renderer, resizeCanvas } from './render.js'
+import { Renderer, resizeCanvas } from './render.js'
 
 export class Drawing {
   readonly #renderer?: Renderer
@@ -142,29 +143,7 @@ export class Drawing {
   }
 
   async exportPng(options: ExportOptions = {}): Promise<Blob> {
-    const { width, height, background } = readExportOptions(options)
-    const canvas = this.canvas.ownerDocument.createElement('canvas')
-    try {
-      resizeCanvas(canvas, width, height)
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('Sketchlet could not create a 2D context for PNG export')
-      const renderer = new Renderer(context)
-      renderer.replay(this.#operations, this.#active)
-      if (background) {
-        context.globalCompositeOperation = 'destination-over'
-        context.fillStyle = background
-        context.fillRect(0, 0, surface.width, surface.height)
-      }
-
-      return await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((blob) => {
-          if (blob) resolve(blob)
-          else reject(new Error('Sketchlet could not encode a PNG'))
-        }, 'image/png')
-      })
-    } finally {
-      canvas.width = 0
-      canvas.height = 0
-    }
+    const output = readExportOptions(options)
+    return renderPng(this.canvas.ownerDocument, this.#operations, this.#active, output)
   }
 }

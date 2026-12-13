@@ -1,7 +1,8 @@
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { maxOperations, maxSamples, surface } from '../src/contract.js'
 import type { Operation, Sample, SketchDocument, Stroke } from '../src/contract.js'
 import { Drawing } from '../src/core/drawing.js'
+import { exportDocumentPng } from '../src/index.js'
 
 const pen = { tool: 'pen', size: 24, color: '#2855D9' } as const
 const eraser = { tool: 'eraser', size: 40, color: '#8246C7' } as const
@@ -56,6 +57,7 @@ function fakeCanvas() {
     closePath: vi.fn(),
     fill: vi.fn(() => fills.push({ color: context.fillStyle, mode: context.globalCompositeOperation })),
     fillRect: vi.fn(() => fills.push({ color: context.fillStyle, mode: context.globalCompositeOperation })),
+    getImageData: vi.fn(),
   }
   canvas.getContext.mockReturnValue(context)
   return {
@@ -281,6 +283,7 @@ describe('PNG export', () => {
     await expect(drawing.exportPng()).resolves.toBeInstanceOf(Blob)
     expect(output.dimensionsAtEncoding).toEqual([[1200, 900]])
     expect(output.context.fillRect).not.toHaveBeenCalled()
+    expect(output.context.getImageData).not.toHaveBeenCalled()
     expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
   })
 
@@ -297,5 +300,50 @@ describe('PNG export', () => {
     output.canvas.toBlob.mockImplementation((encode) => encode(null))
     await expect(drawing.exportPng()).rejects.toThrow('encode')
     expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
+  })
+})
+
+describe('standalone document PNG export', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  test('validates untrusted documents and options before allocating a canvas', async () => {
+    const createElement = vi.fn()
+    vi.stubGlobal('document', { createElement })
+    const valid = documentOf(stroke())
+    for (const invalid of [null, { ...valid, version: 2 }, documentOf(stroke([[0, 0, Infinity]]))]) {
+      await expect(exportDocumentPng(invalid, { skipEmpty: true })).rejects.toThrow(TypeError)
+    }
+    const tooManyOperations = { ...valid, operations: Array(maxOperations + 1).fill({ type: 'clear' }) }
+    await expect(exportDocumentPng(tooManyOperations, { skipEmpty: true })).rejects.toThrow(RangeError)
+    await expect(exportDocumentPng(documentOf(), null!)).rejects.toThrow(TypeError)
+    await expect(exportDocumentPng(documentOf(), { skipEmpty: 'true' as unknown as boolean })).rejects.toThrow(TypeError)
+    await expect(exportDocumentPng(documentOf(), { skipEmpty: true, width: 2400, height: 1800 })).rejects.toThrow(RangeError)
+    await expect(exportDocumentPng(documentOf(), { skipEmpty: true, background: 'white' })).rejects.toThrow(TypeError)
+    expect(createElement).not.toHaveBeenCalled()
+  })
+
+  test('releases an invisible export before applying a background or encoding', async () => {
+    const output = fakeCanvas()
+    const createElement = vi.fn(() => output.canvas)
+    vi.stubGlobal('document', { createElement })
+    const options = { width: 4, height: 3, background: '#ffffff', skipEmpty: true }
+    const erase = stroke([center], eraser)
+    await expect(exportDocumentPng(documentOf(stroke(), { type: 'clear' }, erase), options)).resolves.toBeNull()
+    expect(createElement).not.toHaveBeenCalled()
+
+    const data = new Uint8ClampedArray(4 * options.width * options.height)
+    data[0] = 255
+    output.context.getImageData.mockReturnValue({ data })
+    await expect(exportDocumentPng(documentOf(stroke(), erase), options)).resolves.toBeNull()
+    expect(output.context.getImageData).toHaveBeenCalledOnce()
+    expect(output.context.getImageData).toHaveBeenCalledWith(0, 0, 4, 3)
+    expect(output.context.fillRect).not.toHaveBeenCalled()
+    expect(output.canvas.toBlob).not.toHaveBeenCalled()
+    expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
+
+    output.context.getImageData.mockClear()
+    await expect(exportDocumentPng(documentOf(stroke(), erase), { ...options, skipEmpty: false }))
+      .resolves.toBeInstanceOf(Blob)
+    expect(output.context.getImageData).not.toHaveBeenCalled()
   })
 })

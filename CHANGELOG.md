@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-rc.2 · Local candidate
+
+- Added standalone PNG export for saved documents with optional blank-image detection. The element API and document format are unchanged.
+
 ## 0.1.0-rc.1 · Local candidate
 
 - Added a responsive 4:3 drawing canvas with pen pressure, fixed-width fallback, eraser, independent sizes, palette and custom colors.

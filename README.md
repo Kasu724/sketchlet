@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.1.0-rc.1.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.1.0-rc.2.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -100,6 +100,23 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 - `undo(): boolean` removes the last stroke or clear. `clear(): boolean` adds an undoable boundary. Both return false for a no-op. When either finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
 - `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. Empty means no pen operations since the last clear, independent of how much ink was erased.
+
+### Export a saved document
+
+Use the browser function `exportDocumentPng(value, options)` without registering or mounting a canvas. This lets a page render a snapshot after the original element has been removed. It validates the same versioned input as `loadDocument` and accepts the dimensions and background from `exportPng`. A failed validation or encoding rejects the promise.
+
+```js
+import { exportDocumentPng } from 'sketchlet'
+
+const snapshot = pad.getDocument()
+const png = await exportDocumentPng(snapshot, {
+  background: '#ffffff',
+  skipEmpty: true,
+})
+if (png) console.log(png.size)
+```
+
+By default the result is a PNG Blob, including for a blank sheet. With `skipEmpty: true` the result is `null` if no ink remains at the requested resolution. This check runs before applying the background and can require reading pixels, so use it when exporting rather than during pointer input.
 
 ## Version 1
 

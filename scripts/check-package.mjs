@@ -16,7 +16,8 @@ assert.deepEqual(archive.files.map(file => file.path).sort(), [
 ])
 // Resolve through the package's exports map without installing a DOM shim.
 const entry = await import('sketchlet')
-assert.deepEqual(Object.keys(entry), ['registerSketchlet'])
+assert.deepEqual(Object.keys(entry), ['exportDocumentPng', 'registerSketchlet'])
+assert.equal(typeof entry.exportDocumentPng, 'function')
 assert.equal(typeof entry.registerSketchlet, 'function')
 const runtime = readFileSync('dist/index.js')
 console.log(`${archive.filename}: ${archive.size} bytes, ${archive.files.length} files, no runtime dependencies`)

@@ -1,9 +1,5 @@
 import { surface } from '../contract.js'
-import type { ExportOptions } from '../contract.js'
-import { hexColor, isRecord } from './model.js'
 import type { PackedOperation, PackedStroke } from './model.js'
-
-const maxPixels = 4_000_000
 
 export function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
   // Shrink before expanding so the intermediate backing store stays within budget.
@@ -113,27 +109,4 @@ export class Renderer {
     }
     if (active) this.#stroke(active)
   }
-}
-
-export function readExportOptions(options: ExportOptions): {
-  width: number
-  height: number
-  background: string | undefined
-} {
-  if (!isRecord(options)) throw new TypeError('Invalid Sketchlet PNG options')
-  const { width: requestedWidth, height: requestedHeight, background } = options
-  const useDefaultSize = requestedWidth === undefined && requestedHeight === undefined
-  const width = useDefaultSize ? surface.width : requestedWidth
-  const height = useDefaultSize ? surface.height : requestedHeight
-  if (typeof width !== 'number' || typeof height !== 'number'
-    || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0
-    || width > surface.width * 2 || height > surface.height * 2
-    || width * 3 !== height * 4 || width * height > maxPixels) {
-    throw new RangeError('Sketchlet PNG dimensions must be 4:3 and within the pixel limit')
-  }
-
-  if (background === undefined || background === 'transparent') return { width, height, background: undefined }
-  const color = hexColor(background)
-  if (!color) throw new TypeError('Sketchlet PNG background must be transparent or a six-digit hex color')
-  return { width, height, background: color }
 }
