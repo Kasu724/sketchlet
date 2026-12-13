@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sketchlet — plain HTML example</title>
+    <style>
+      body { max-width: 880px; margin: 40px auto; padding: 0 20px; color: #202522; background: #f6f5f1; font: 15px/1.5 system-ui, sans-serif; }
+      sketchlet-canvas { display: block; width: 100%; margin-top: 20px; --sketchlet-accent: #00675e; --sketchlet-border: #d8d9d3; --sketchlet-radius: 10px; --sketchlet-gap: 10px; --sketchlet-font: system-ui, sans-serif; --sketchlet-surface: #fffefa; }
+      p { color: #646c66; }
+    </style>
+  </head>
+  <body>
+    <h1>Sketchlet, in plain HTML</h1>
+    <p>Register the custom element, then use it like any other HTML element.</p>
+    <sketchlet-canvas label="Drawing canvas"></sketchlet-canvas>
+    <script type="module">
+      import { registerSketchlet } from 'sketchlet'
+      registerSketchlet()
+    </script>
+  </body>
+</html>
