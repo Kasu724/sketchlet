@@ -6,7 +6,7 @@ const canvas = (page: Page) => pad(page).locator('canvas')
 const hint = (page: Page) => pad(page).getByText('Draw here with your pen, mouse, or finger.')
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?compact')
   await expect(canvas(page)).toBeVisible()
 })
 

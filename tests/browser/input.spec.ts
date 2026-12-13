@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('variable pen pressure changes width while steady pressure and touch retain nominal width', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?compact')
   await page.locator('sketchlet-canvas canvas').waitFor()
   const result = await page.evaluate(() => {
     const pad = document.querySelector('sketchlet-canvas')!
@@ -48,7 +48,7 @@ test.describe('high-density touch viewport', () => {
   test.use({ deviceScaleFactor: 3, hasTouch: true, viewport: { width: 390, height: 844 } })
 
   test('tap and rotation keep one document and a bounded backing store', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/?compact')
     const canvas = page.locator('sketchlet-canvas canvas')
     await canvas.tap()
     const snapshot = () => page.evaluate(() => document.querySelector('sketchlet-canvas')!.getDocument())

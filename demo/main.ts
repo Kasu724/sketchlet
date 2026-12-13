@@ -2,6 +2,12 @@ import { registerSketchlet } from 'sketchlet'
 import type { SketchDocument, SketchletCanvas } from 'sketchlet'
 import './style.css'
 
+const compact = new URLSearchParams(location.search).has('compact')
+if (!compact) {
+  document.body.classList.add('studio-page')
+  document.querySelector('sketchlet-canvas')!.setAttribute('workspace', 'studio')
+  document.querySelector('.site-header')!.append(document.querySelector('.host-bar')!)
+}
 registerSketchlet()
 
 const pad = document.querySelector<SketchletCanvas>('sketchlet-canvas')!

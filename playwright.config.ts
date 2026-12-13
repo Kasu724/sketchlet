@@ -5,7 +5,7 @@ export default defineConfig({
   workers: 3,
   use: { baseURL: 'http://127.0.0.1:4173' },
   webServer: {
-    command: 'vite demo --config vite.demo.ts --host 127.0.0.1 --port 4173 --strictPort',
+    command: 'vite demo --config vite.demo.ts --mode test --bypass-lock --host 127.0.0.1 --port 4173 --strictPort',
     url: 'http://127.0.0.1:4173',
   },
   projects: [

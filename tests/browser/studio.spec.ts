@@ -1,0 +1,176 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { SketchletCanvas } from 'sketchlet'
+import { DatabaseSync } from 'node:sqlite'
+import { readFileSync } from 'node:fs'
+
+const host = (page: Page) => page.locator('sketchlet-canvas')
+const sheet = (page: Page) => host(page).locator('canvas')
+const button = (page: Page, name: string) => host(page).getByRole('button', { name, exact: true })
+const tab = (page: Page, name: string) => host(page).getByRole('tab', { name, exact: true })
+const snapshot = (page: Page) => host(page).evaluate((el: SketchletCanvas) => el.getDocument())
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/')
+  await expect(sheet(page)).toBeVisible()
+})
+
+test('drag tabs between groups, float and snap to both edges without losing a drawing', async ({ page }) => {
+  await sheet(page).click()
+  const original = await snapshot(page)
+  const color = tab(page, 'Color')
+  const drag = async (x: number, y: number) => {
+    const box = (await color.boundingBox())!
+    await page.mouse.move(box.x + 12, box.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(x, y, { steps: 8 })
+    await expect(page.locator('.drop')).toBeVisible()
+    await page.mouse.up()
+  }
+  await drag(640, 180)
+  await expect(host(page).locator('.floating')).toHaveCount(1)
+  await drag(1270, 200)
+  await expect(host(page).locator('.right')).toContainText('Color')
+  const destination = (await host(page).locator('.size-grid').boundingBox())!
+  await drag(destination.x + 60, destination.y + 36)
+  await expect(host(page).locator('.left .panel')).toHaveCount(2)
+  await expect(host(page).locator('.size-grid')).toBeHidden()
+  await tab(page, 'Brush Size').click()
+  await expect(host(page).locator('.size-grid')).toBeVisible()
+  await drag(4, 500)
+  await expect(host(page).locator('.left .panel')).toHaveCount(3)
+  await button(page, 'Reset panels').click()
+  await expect(host(page).locator('.left .panel').first()).toContainText('Color')
+  expect(await snapshot(page)).toEqual(original)
+})
+
+test('focused shortcuts, pan and inverse drawing coordinates preserve canonical pixels', async ({ page }) => {
+  const canvas = sheet(page)
+  await canvas.focus()
+  await page.keyboard.press('Control+=')
+  await expect(host(page).locator('[data-id=percent]')).toHaveText('125%')
+  await page.keyboard.press('Control+-')
+  await expect(host(page).locator('[data-id=percent]')).toHaveText('100%')
+  await page.keyboard.press('Control+Shift++')
+  await page.keyboard.press('m')
+  await page.keyboard.press('.')
+  await page.keyboard.press('h')
+  const before = (await canvas.boundingBox())!
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(before.x + before.width / 2 + 50, before.y + before.height / 2 + 30)
+  await page.mouse.up()
+  const box = (await canvas.boundingBox())!
+  expect(box.x - before.x).toBeCloseTo(50, -1)
+  expect((await snapshot(page)).operations).toHaveLength(0)
+  await page.keyboard.press('b')
+  const dx = await canvas.evaluate(el => el.clientWidth * 1.25 / 5)
+  await page.mouse.click(box.x + box.width / 2 + dx * Math.cos(Math.PI / 12), box.y + box.height / 2 + dx * Math.sin(Math.PI / 12))
+  const doc = await snapshot(page)
+  expect(doc.version).toBe(2)
+  const mark = doc.operations[0]
+  if (mark.type !== 'stroke') throw new Error('Expected a mark')
+  expect(mark.samples[0][0]).toBeCloseTo(.3, 2)
+  expect(mark.samples[0][1]).toBeCloseTo(.5, 2)
+  await page.keyboard.press('Control+0')
+  await expect(host(page).locator('.angle')).toHaveText('0°')
+  expect(await snapshot(page)).toEqual(doc)
+  await page.locator('#download').focus()
+  await page.keyboard.press('e')
+  await expect(button(page, 'Pen')).toHaveAttribute('aria-pressed', 'true')
+  await canvas.focus()
+  await page.keyboard.press('Control+z')
+  expect((await snapshot(page)).operations).toHaveLength(0)
+})
+
+test('size grid, eyedropper, color ring and brush dynamics affect only new strokes', async ({ page }) => {
+  const canvas = sheet(page)
+  await expect(host(page).locator('.size-grid button')).toHaveCount(40)
+  await button(page, 'Calligraphy').click()
+  await button(page, '50 px').click()
+  await button(page, 'Red').click()
+  await canvas.click()
+  await button(page, 'Eraser').click()
+  await button(page, '2000 px').click()
+  await button(page, 'Pen').click()
+  await expect(button(page, '50 px')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Blue').click()
+  await button(page, 'Eyedropper').click()
+  await canvas.click()
+  await expect(host(page).getByLabel('Hex color')).toHaveValue('#ce3649')
+  const wheel = (await host(page).locator('.wheel').boundingBox())!
+  await page.mouse.click(wheel.x + wheel.width / 2, wheel.y + 5)
+  await host(page).locator('.sv').click()
+  await expect(host(page).getByLabel('Hex color')).not.toHaveValue('#ce3649')
+  await tab(page, 'Tool Property').click()
+  await host(page).locator('[data-key=opacity]').fill('42')
+  await host(page).getByRole('checkbox').uncheck()
+  await button(page, '0.7 px').click()
+  await canvas.click()
+  const doc = await snapshot(page)
+  expect(doc.operations).toMatchObject([
+    { color: '#ce3649', size: 50, brush: { roundness: 24, angle: -40, opacity: 100, pressure: true } },
+    { size: .7, brush: { opacity: 42, pressure: false } },
+  ])
+  await host(page).evaluate((el: SketchletCanvas, doc) => {
+    el.setDisabled(true)
+    el.loadDocument(doc)
+  }, doc)
+  await expect(button(page, 'Pen')).toBeDisabled()
+  expect(await snapshot(page)).toEqual(doc)
+})
+
+test('import ABR and SUT through the file input and replay both in PNG output', async ({ page }, info) => {
+  const file = host(page).locator('input[type=file]')
+  // A two-pixel sampled ABR tip with an opaque left half.
+  const data = Buffer.alloc(46)
+  data.writeUInt16BE(1, 0)
+  data.writeUInt16BE(1, 2)
+  data.writeUInt16BE(2, 4)
+  data.writeUInt32BE(36, 6)
+  data.writeUInt16BE(25, 14)
+  data.writeUInt32BE(1, 33)
+  data.writeUInt32BE(2, 37)
+  data.writeUInt16BE(8, 41)
+  data[44] = 255
+  await file.setInputFiles({ name: 'Tile.abr', mimeType: 'application/octet-stream', buffer: data })
+  await expect(button(page, 'Tile 1')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, '100 px').click()
+  await sheet(page).click()
+
+  const path = info.outputPath('stamp.sut')
+  const db = new DatabaseSync(path)
+  db.exec(`CREATE TABLE Node (NodeName TEXT, NodeVariantID INTEGER);
+    INSERT INTO Node VALUES ('Cloud', 1);
+    CREATE TABLE Variant (VariantID INTEGER PRIMARY KEY, BrushSize REAL, Opacity REAL, BrushHardness REAL);
+    INSERT INTO Variant VALUES (1, 90, 50, 90);`)
+  db.close()
+  await file.setInputFiles({ name: 'Cloud.sut', mimeType: 'application/octet-stream', buffer: readFileSync(path) })
+  await expect(button(page, 'Cloud')).toHaveAttribute('aria-pressed', 'true')
+  await sheet(page).click({ position: { x: 80, y: 80 } })
+  const document = await snapshot(page)
+  expect(document.operations).toMatchObject([
+    { size: 100, brush: { tip: { alpha: '/wA=' } } },
+    { size: 90, brush: { opacity: 50, hardness: 90 } },
+  ])
+  const pixels = await host(page).evaluate(async (el: SketchletCanvas, doc) => {
+    el.clear()
+    el.loadDocument(doc)
+    const image = await createImageBitmap(await el.exportPng())
+    const canvas = window.document.createElement('canvas')
+    canvas.width = 1200
+    canvas.height = 900
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+    image.close()
+    const at = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[3]
+    const mark = doc.operations[1]
+    if (mark.type !== 'stroke') return []
+    return [at(565, 450), at(635, 450), at(mark.samples[0][0] * 1200, mark.samples[0][1] * 900)]
+  }, document)
+  expect(pixels[0]).toBeGreaterThan(245)
+  expect(pixels[1]).toBeLessThan(10)
+  expect(Math.abs(pixels[2] - 128)).toBeLessThanOrEqual(1)
+  await file.setInputFiles({ name: 'bad.abr', mimeType: 'application/octet-stream', buffer: Buffer.alloc(2) })
+  await expect(host(page).locator('.presets [role=status]')).toContainText('Unsupported')
+  expect(await snapshot(page)).toEqual(document)
+})

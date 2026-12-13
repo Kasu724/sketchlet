@@ -19,7 +19,7 @@ async function centerPixel(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?compact')
   await expect(canvas(page)).toBeVisible()
   await pad(page).evaluate((el: SketchletCanvas) => {
     el.style.width = '480px'
