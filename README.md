@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.1.0-rc.3.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.1.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -29,6 +29,45 @@ This is a local MIT release candidate. To try it in a separate project, run `npm
 ```
 
 A bundler or import map resolves the bare package name. Call registerSketchlet() in a browser before using properties or methods. Repeated calls are safe.
+
+## Studio
+
+The playground opens in Studio. Go to `/?compact` for the small embed and integration examples. A host opts into Studio with one attribute.
+
+```html
+<sketchlet-canvas workspace="studio" style="height: 80vh" label="Sketchbook"></sketchlet-canvas>
+```
+
+Register the element as above. Studio uses the height you give it, defaulting to `--sketchlet-height` or 90vh. The compact toolbar remains the default for existing embeds. Both layouts use the same drawing, history, and exports. Removing the attribute discards the panel arrangement and preset library, resets the view and brings sizes back into compact ranges. Strokes are preserved. The element never writes brush files, layout preferences, or drawings to storage.
+
+Drag a panel tab to the left or right edge to dock, to a panel center to group as tabs, or onto the canvas to float it. Drop near a docked panel’s top or bottom edge to reorder. The ••• menu also moves panels. Reset panels restores the initial arrangement. On narrow screens, use the top button on the vertical strip to show or hide panels.
+
+Choose a preset in **Sub Tool**, then edit **Tool Property**. The size grid has 40 stops from 0.7 to 2000 px. Each preset remembers its size and settings while the workspace stays open. Opacity caps the whole stroke. Flow controls each dab. Hardness, spacing, roundness, angle and pressure change the tip and stroke. Select Reset brush to restore that preset. Use the hue ring and inner saturation/brightness square, or paste a hex color. The arrow keys adjust the focused color control.
+
+### Studio shortcuts
+
+Focus the drawing canvas first. Use Command in place of Ctrl on Mac. Zoom, pan, rotation and flipping affect the view only. Downloaded images retain the original orientation and dimensions.
+
+| Action | Keys |
+| --- | --- |
+| Pen, eraser, eyedropper | B or P, E, I |
+| Pan, zoom, rotate | H, Z, R and drag horizontally to rotate |
+| Temporary pan or color sample | Hold Space and drag, or Alt-click to sample |
+| Zoom in, zoom out, reset view | Ctrl +, Ctrl −, Ctrl 0 or Escape to reset |
+| Rotate by 15° | Comma or period |
+| Mirror horizontally or vertically | M or Shift M |
+| Decrease or increase brush size | [ or ] |
+| Swap foreground and secondary colors | X |
+| Undo a stroke or clear | Ctrl Z |
+| Open the shortcut guide | ? |
+
+### Import a brush
+
+Use **Sub Tool → Import brush** to open a local file. Successful imports appear at the top of the pen list. Select a preset to draw with it. The importer accepts up to 32 MiB per file and 64 imported presets per workspace. It reads compatible shapes and settings. Proprietary brush engines can give different results.
+
+- Photoshop `.abr` versions 1 and 2 and versions 6, 7, 9, and 10 with subversion 1 or 2 support computed shapes and sampled tips. Samples may be raw or PackBits grayscale at 8 or 16 bits. When descriptors are unsupported the reader can fall back to the available tips. Mixed collections may yield only compatible entries.
+- Clip Studio Paint `.sut` support covers readable Node and Variant brush settings. A material tip uses the first referenced embedded PNG thumbnail. Missing or unsupported material previews produce an error. Physical units use a 350 dpi estimate. Previews may lose fine detail.
+- Brush masks use up to 256 × 256 pixels. Texture overlays, dual brushes, scatter, color mixing, tilt and custom pressure curves are not reproduced. Pressure maps to an on/off size response. Extremely long segments and dense stamped strokes can use wider spacing to bound replay work.
 
 ### Plain HTML
 
@@ -90,8 +129,8 @@ The tag is typed as `SketchletCanvas`. Boolean `disabled` reflects attribute pre
 | --- | --- | --- |
 | tool | pen | pen or eraser |
 | color | #202532 | #RRGGBB, normalized to lowercase |
-| penSize | 6 | integer 1–48 |
-| eraserSize | 36 | integer 4–120 |
+| penSize | 6 | integer 1–48 compact, 0.7–2000 Studio |
+| eraserSize | 36 | integer 4–120 compact, 0.7–2000 Studio |
 
 Sizes are diameters in document units. The entire sketch scales with its container. Changes affect future strokes only. Invalid property assignments for these settings throw TypeError or RangeError. The palette offers Ink, Blue, Teal, Red, Amber and Violet plus a custom picker.
 
@@ -99,7 +138,7 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
 - `undo(): boolean` removes the last stroke or clear. `clear(): boolean` adds an undoable boundary. Both return false for a no-op. When either finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
-- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. Empty means no pen operations since the last clear, independent of how much ink was erased.
+- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. Empty means no pen operations since the last clear, independent of how much ink was erased.
 
 ### Export a saved document
 
@@ -133,11 +172,30 @@ By default the result is a PNG Blob, including for a blank sheet. With `skipEmpt
 
 Dimensions are fixed. Each stroke has at least one [x, y, pressure] triple of finite values in [0, 1], stored at float32 precision. Coordinates start at the upper left. The eraser ignores color. A pen stroke with a pressure spread of at least 0.05 uses diameter × (0.5 + pressure). Steady pens, mouse, touch and erasers use the selected diameter. Mouse, touch and unusable input use 0.5. History accepts up to 10,000 operations and 1,000,000 total samples. At capacity the widget stops accepting new strokes and shows a notice. Clear also needs one free operation. Undo to free space or export and reset. No history is silently evicted.
 
+## Version 2
+
+A document containing at least one Studio stroke uses version 2, including when that stroke precedes a clear. Version 1 strokes and clear operations can coexist with Studio strokes. Undoing the last Studio stroke returns the drawing to version 1. Older version 1 readers need an upgrade to open version 2. Snapshots contain every setting needed to replay used brushes without the original brush files.
+
+```json
+{
+  "version": 2, "width": 1200, "height": 900,
+  "tips": [{ "width": 2, "height": 1, "alpha": "/wA=" }],
+  "operations": [
+    { "type": "stroke", "tool": "pen", "size": 75, "color": "#2855d9",
+      "brush": { "opacity": 85, "flow": 60, "hardness": 90, "spacing": 25,
+        "roundness": 80, "angle": -15, "pressure": true, "tip": 0 },
+      "samples": [[0.25, 0.25, 0.5], [0.75, 0.75, 0.5]] }
+  ]
+}
+```
+
+A Studio stroke adds a `brush` object. Opacity, flow and roundness range from 1 to 100, hardness from 0 to 100, spacing from 1 to 500 percent of the nominal size, and angle from −180° to 180°. Pressure uses the same variation threshold as version 1 when enabled. A missing tip means an elliptical brush. Otherwise the tip is a zero-based index into the document’s shared `tips` array. Each entry stores row-major 8-bit alpha as canonical base64 with integer dimensions from 1 to 256. Total decoded tip data is capped at 4 MiB. Version 1 sample and history limits still apply.
+
 ## Browser and access targets
 
 Minimum targets are Chrome and Edge 105, Android Chrome 105, Firefox 110, Safari and iOS Safari 16.4. These are design targets for native custom elements, Pointer Events, ResizeObserver and modern CSS. Coalesced events are optional. Browser automation covers current Playwright Chromium, Firefox and WebKit engines. Real mobile and pen hardware require separate checks.
 
-Controls support the keyboard. Ctrl/Cmd+Z is scoped to widget focus outside editable controls. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
+Controls support the keyboard. Ctrl/Cmd+Z is scoped to the focused Studio canvas or non-editable compact widget controls. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
 
 ## License
 
