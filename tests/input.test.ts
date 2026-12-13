@@ -206,10 +206,12 @@ test('caps backing dimensions, responds to DPR changes, and cleans up on reattac
 
   canvas.bounds = { ...canvas.bounds, width: 4000, height: 3000 }
   view.observers[0].trigger()
-  expect(canvas.width * canvas.height).toBeLessThanOrEqual(4_000_000)
+  expect(drawing.resize).toHaveBeenLastCalledWith(2309, 1732)
   expect(canvas.width / canvas.height).toBeCloseTo(4 / 3, 2)
 
   canvas.bounds = { ...canvas.bounds, width: 400, height: 300 }
+  view.observers[0].trigger()
+  expect(drawing.resize).toHaveBeenLastCalledWith(800, 600)
   view.devicePixelRatio = 1.5
   view.queries[0].dispatchEvent(new Event('change'))
   expect(drawing.resize).toHaveBeenLastCalledWith(600, 450)
@@ -251,4 +253,17 @@ test('uses window resize and a ratio of one when optional facilities are absent'
   canvas.bounds = { ...canvas.bounds, width: 320, height: 240 }
   canvas.ownerDocument.defaultView.dispatchEvent(new Event('resize'))
   expect(drawing.resize).toHaveBeenLastCalledWith(320, 240)
+})
+
+test('uses the current projection when the canvas resizes during a stroke', () => {
+  const { input, canvas, drawing, changed, view } = setup()
+  input.connect()
+  canvas.pointer('pointerdown', { clientX: 310, clientY: 245 })
+  canvas.bounds = { left: 100, top: 50, width: 320, height: 240 }
+  view.observers[0].trigger()
+  canvas.pointer('pointermove', { clientX: 340, clientY: 110 })
+  canvas.pointer('pointerup', { clientX: 340, clientY: 110 })
+  expect(drawing.begin.mock.calls[0][1]).toEqual([0.5, 0.5, 0.5])
+  expect(drawing.append).toHaveBeenCalledExactlyOnceWith([0.75, 0.25, 0.5])
+  expect(changed).toHaveBeenCalledTimes(1)
 })

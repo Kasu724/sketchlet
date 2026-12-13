@@ -48,6 +48,7 @@ export class Input {
     private readonly drawing: Target,
     private readonly brush: () => Brush | null,
     private readonly changed: () => void,
+    private readonly started?: () => void,
   ) {}
 
   connect(): void {
@@ -172,6 +173,7 @@ export class Input {
     } catch {
       // Synthetic pointer events can have no active pointer to capture.
     }
+    this.started?.()
     this.canvas.focus({ preventScroll: true })
   }
 
