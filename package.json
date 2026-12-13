@@ -11,17 +11,24 @@
     }
   },
   "types": "./dist/index.d.ts",
-  "files": ["dist/index.js", "dist/index.d.ts", "dist/contract.d.ts", "LICENSE", "README.md"],
+  "files": [
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/contract.d.ts",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json",
     "dev": "npm run build && vite demo --config vite.demo.ts",
     "build:demo": "npm run build && vite build demo --config vite.demo.ts",
-    "lint": "oxlint src tests demo *.ts",
+    "lint": "oxlint src tests demo scripts *.ts --deny-warnings",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "npm run build && playwright test",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run test:browser && npm run build:demo",
-    "prepack": "npm run build"
+    "verify": "npm run lint && npm run typecheck && npm test && npm run build:demo && playwright test && node scripts/check-package.mjs",
+    "prepack": "npm run build",
+    "check:package": "npm run build && node scripts/check-package.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
