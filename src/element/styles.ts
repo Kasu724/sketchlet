@@ -209,6 +209,7 @@ export const styles = `
   input[type="color"]::-moz-color-swatch { border: 1px solid #495a53; border-radius: 4px }
 
   .paper {
+    overflow: clip;
     position: relative;
     display: grid;
     place-items: center;

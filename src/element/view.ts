@@ -15,7 +15,7 @@ function icon(name: keyof typeof icons) {
   return `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`
 }
 
-export function createView(root: ShadowRoot, host: SketchletCanvas) {
+export function createView(root: ShadowRoot, host: SketchletCanvas, existing?: HTMLCanvasElement) {
   // The template contains only fixed interface text and package constants.
   root.innerHTML = `
     <style>${styles}</style>
@@ -51,7 +51,9 @@ export function createView(root: ShadowRoot, host: SketchletCanvas) {
       </div>
     </div>`
   const pad = root.querySelector<HTMLDivElement>('.pad')!
-  const canvas = root.querySelector('canvas')!
+  const placeholder = root.querySelector('canvas')!
+  if (existing) placeholder.replaceWith(existing)
+  const canvas = existing ?? placeholder
   const toolButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-tool]')]
   const swatches = [...root.querySelectorAll<HTMLButtonElement>('[data-color]')]
   const range = root.querySelector<HTMLInputElement>('input[type="range"]')!

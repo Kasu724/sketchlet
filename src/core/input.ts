@@ -1,11 +1,17 @@
-import { surface, type Sample, type Tool } from '../contract.js'
+import type { Brush } from './model.js'
+import { surface, type Sample } from '../contract.js'
 
 const maxPixels = 4_000_000
 
-interface Brush {
-  tool: Tool
-  size: number
-  color: string
+export interface Coordinates {
+  width: number
+  height: number
+  local(clientX: number, clientY: number): [number, number]
+}
+
+function defaultBounds(canvas: HTMLCanvasElement): Coordinates {
+  const { left, top, width, height } = canvas.getBoundingClientRect()
+  return { width, height, local: (x, y) => [x - left, y - top] }
 }
 
 interface Target {
@@ -49,6 +55,7 @@ export class Input {
     private readonly brush: () => Brush | null,
     private readonly changed: () => void,
     private readonly started?: () => void,
+    private readonly bounds: () => Coordinates = () => defaultBounds(canvas),
   ) {}
 
   connect(): void {
@@ -65,12 +72,12 @@ export class Input {
     this.#view = this.canvas.ownerDocument.defaultView
     const Observer = this.#view?.ResizeObserver
     if (typeof Observer === 'function') {
-      this.#observer = new Observer(this.#resize)
+      this.#observer = new Observer(this.refresh)
       this.#observer.observe(this.canvas)
     }
-    this.#view?.addEventListener('resize', this.#resize)
+    this.#view?.addEventListener('resize', this.refresh)
     this.#watchResolution()
-    this.#resize()
+    this.refresh()
   }
 
   disconnect(): void {
@@ -86,7 +93,7 @@ export class Input {
 
     this.#observer?.disconnect()
     this.#observer = undefined
-    this.#view?.removeEventListener('resize', this.#resize)
+    this.#view?.removeEventListener('resize', this.refresh)
     this.#resolution?.removeEventListener('change', this.#resolutionChanged)
     this.#resolution = undefined
     this.#view = null
@@ -108,9 +115,9 @@ export class Input {
     }
   }
 
-  #resize = (): void => {
+  refresh = (): void => {
     if (!this.#connected) return
-    const { width, height } = this.canvas.getBoundingClientRect()
+    const { width, height } = this.bounds()
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
 
     const scale = Math.min(2, pixelRatio(this.#view), Math.sqrt(maxPixels / width / height))
@@ -127,10 +134,10 @@ export class Input {
 
   #resolutionChanged = (): void => {
     this.#watchResolution()
-    this.#resize()
+    this.refresh()
   }
 
-  #sample(event: PointerEvent, rect: DOMRect, pressure: number): Sample | undefined {
+  #sample(event: PointerEvent, rect: Coordinates, pressure: number): Sample | undefined {
     if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) return
 
     // Match the renderer's centered projection, including backing pixel rounding.
@@ -139,8 +146,9 @@ export class Input {
     if (scale <= 0) return
     const drawnWidth = surface.width * scale
     const drawnHeight = surface.height * scale
-    const x = (event.clientX - rect.left) / rect.width * width
-    const y = (event.clientY - rect.top) / rect.height * height
+    const [localX, localY] = rect.local(event.clientX, event.clientY)
+    const x = localX / rect.width * width
+    const y = localY / rect.height * height
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
     return [
       clamp((x - (width - drawnWidth) / 2) / drawnWidth),
@@ -149,7 +157,7 @@ export class Input {
     ]
   }
 
-  #append(active: ActivePointer, event: PointerEvent, rect: DOMRect, pressure: number): void {
+  #append(active: ActivePointer, event: PointerEvent, rect: Coordinates, pressure: number): void {
     const sample = this.#sample(event, rect, pressure)
     if (sample && sample.some((value, index) => value !== active.last[index])) {
       this.drawing.append(sample)
@@ -158,12 +166,12 @@ export class Input {
   }
 
   #down = (event: PointerEvent): void => {
-    if (this.#active || !event.isPrimary || event.button !== 0) return
+    if (event.defaultPrevented || this.#active || !event.isPrimary || event.button !== 0) return
     const brush = this.brush()
     if (!brush) return
 
-    const usePressure = brush.tool === 'pen' && event.pointerType === 'pen'
-    const sample = this.#sample(event, this.canvas.getBoundingClientRect(), usePressure ? penPressure(event.pressure) : 0.5)
+    const usePressure = event.pointerType === 'pen' && (brush.brush?.pressure ?? brush.tool === 'pen')
+    const sample = this.#sample(event, this.bounds(), usePressure ? penPressure(event.pressure) : 0.5)
     if (!sample || !this.drawing.begin(brush, sample)) return
 
     this.#active = { id: event.pointerId, usePressure, last: sample }
@@ -186,7 +194,7 @@ export class Input {
       this.finish()
       return
     }
-    const rect = this.canvas.getBoundingClientRect()
+    const rect = this.bounds()
     const events = event.getCoalescedEvents?.()
     for (const point of events?.length ? events : [event]) {
       this.#append(active, point, rect, active.usePressure ? penPressure(point.pressure) : 0.5)
@@ -196,7 +204,7 @@ export class Input {
   #up = (event: PointerEvent): void => {
     const active = this.#active
     if (active?.id !== event.pointerId) return
-    this.#append(active, event, this.canvas.getBoundingClientRect(), active.last[2])
+    this.#append(active, event, this.bounds(), active.last[2])
     this.finish()
   }
 

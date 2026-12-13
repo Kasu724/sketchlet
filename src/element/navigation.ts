@@ -1,0 +1,194 @@
+import type { SketchletCanvas, Tool } from '../contract.js'
+import type { Coordinates } from '../core/input.js'
+
+export type Mode = Tool | 'hand' | 'picker' | 'zoom' | 'rotate'
+export type Action = 'in' | 'out' | 'reset' | 'left' | 'right' | 'mirror' | 'vertical'
+const shortcuts: Record<string, Mode> = { b: 'pen', p: 'pen', e: 'eraser', h: 'hand', i: 'picker', z: 'zoom', r: 'rotate' }
+const cursors = { pen: 'crosshair', eraser: 'crosshair', hand: 'grab', picker: 'copy', zoom: 'zoom-in', rotate: 'move' }
+
+// A view transform never changes the samples or the exported image.
+export class Navigation {
+  zoom = 1
+  angle = 0
+  mirror = false
+  vertical = false
+  x = 0
+  y = 0
+  auxiliary?: Exclude<Mode, Tool>
+  update = () => {}
+  swap = () => {}
+  #space = false
+  #drag?: { id: number; x: number; y: number; angle: number; rotate: boolean }
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly host: SketchletCanvas,
+    private readonly finish: () => void,
+    private readonly resize: () => void,
+  ) {
+    canvas.addEventListener('keydown', event => this.#key(event))
+    canvas.addEventListener('keyup', event => {
+      if (event.code === 'Space') this.#temporary(false)
+    })
+    canvas.addEventListener('blur', () => this.#temporary(false))
+    canvas.addEventListener('pointerdown', event => this.#down(event), true)
+    canvas.addEventListener('pointermove', event => {
+      const drag = this.#drag
+      if (!drag || drag.id !== event.pointerId) return
+      if (drag.rotate) {
+        this.angle = Math.round(drag.angle + (event.clientX - drag.x) / 2) % 360
+      } else {
+        this.x = event.clientX - drag.x
+        this.y = event.clientY - drag.y
+      }
+      this.#apply()
+    })
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      canvas.addEventListener(type, event => {
+        if (this.#drag?.id === event.pointerId) this.cancel()
+      })
+    }
+  }
+
+  get mode(): Mode { return this.#space ? 'hand' : this.auxiliary ?? this.host.tool }
+
+  cancel() {
+    const id = this.#drag?.id
+    this.#drag = undefined
+    if (id !== undefined && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
+    this.#temporary(false)
+  }
+
+  #temporary(space: boolean) {
+    this.#space = space
+    this.cursor()
+  }
+
+  cursor() {
+    this.canvas.style.cursor = this.host.disabled ? 'default'
+      : this.#drag && !this.#drag.rotate ? 'grabbing' : cursors[this.mode]
+  }
+
+  select(mode: Mode) {
+    this.finish()
+    if (mode === 'pen' || mode === 'eraser') this.host.tool = mode
+    else this.auxiliary = mode
+    this.cursor()
+    this.update()
+  }
+
+  act(action: Action) {
+    this.finish()
+    switch (action) {
+      case 'in':
+      case 'out': {
+        const zoom = Math.min(8, Math.max(.125, this.zoom * (action === 'in' ? 1.25 : .8)))
+        this.x *= zoom / this.zoom
+        this.y *= zoom / this.zoom
+        this.zoom = zoom
+        break
+      }
+      case 'reset':
+        this.zoom = 1
+        this.x = this.y = this.angle = 0
+        this.mirror = this.vertical = false
+        break
+      case 'left': this.angle = (this.angle - 15) % 360; break
+      case 'right': this.angle = (this.angle + 15) % 360; break
+      case 'mirror': this.mirror = !this.mirror; break
+      case 'vertical': this.vertical = !this.vertical; break
+    }
+    this.#apply()
+    this.resize()
+  }
+
+  #apply() {
+    // Leave the sheet center reachable, including when zoomed far out.
+    const parent = this.canvas.parentElement!
+    const maxX = parent.clientWidth / 2 + Math.max(0, (this.canvas.clientWidth * this.zoom - parent.clientWidth) / 2) - 12
+    const maxY = parent.clientHeight / 2 + Math.max(0, (this.canvas.clientHeight * this.zoom - parent.clientHeight) / 2) - 12
+    this.x = Math.max(-maxX, Math.min(maxX, this.x))
+    this.y = Math.max(-maxY, Math.min(maxY, this.y))
+    this.canvas.style.transform = 'translate(' + this.x + 'px,' + this.y + 'px) rotate(' + this.angle +
+      'deg) scale(' + (this.mirror ? -this.zoom : this.zoom) + ',' + (this.vertical ? -this.zoom : this.zoom) + ')'
+    this.cursor()
+    this.update()
+  }
+
+  bounds(): Coordinates {
+    const rect = this.canvas.getBoundingClientRect()
+    const radians = this.angle * Math.PI / 180
+    const cosine = Math.cos(radians)
+    const sine = Math.sin(radians)
+    // A rotated bounding box includes corners outside the sheet. Undo the
+    // rotation around its center before mapping into the backing store.
+    const style = this.angle ? getComputedStyle(this.canvas) : null
+    const width = style ? parseFloat(style.width) * this.zoom : rect.width
+    const height = style ? parseFloat(style.height) * this.zoom : rect.height
+    return {
+      width, height,
+      local: (x, y) => {
+        const dx = x - rect.left - rect.width / 2
+        const dy = y - rect.top - rect.height / 2
+        return [
+          width / 2 + (this.mirror ? -1 : 1) * (dx * cosine + dy * sine),
+          height / 2 + (this.vertical ? -1 : 1) * (dy * cosine - dx * sine),
+        ]
+      },
+    }
+  }
+
+  #down(event: PointerEvent) {
+    if (!event.isPrimary || this.host.disabled || event.button > 1) return
+    const mode = event.button === 1 ? 'hand' : event.altKey ? 'picker' : this.mode
+    if (mode === 'pen' || mode === 'eraser') return
+    event.preventDefault()
+    this.canvas.focus({ preventScroll: true })
+    if (mode === 'picker') {
+      const bounds = this.bounds()
+      const [x, y] = bounds.local(event.clientX, event.clientY)
+      const context = this.canvas.getContext('2d')
+      if (!context) return
+      const pixel = context.getImageData(Math.floor(x / bounds.width * this.canvas.width),
+        Math.floor(y / bounds.height * this.canvas.height), 1, 1).data
+      const toHex = (n: number) => Math.round(255 + (n - 255) * pixel[3] / 255).toString(16).padStart(2, '0')
+      this.host.color = '#' + toHex(pixel[0]) + toHex(pixel[1]) + toHex(pixel[2])
+      if (!event.altKey) this.select('pen')
+    } else if (mode === 'zoom') {
+      this.act(event.shiftKey ? 'out' : 'in')
+    } else {
+      const rotate = mode === 'rotate'
+      this.#drag = { id: event.pointerId, rotate, angle: this.angle,
+        x: event.clientX - (rotate ? 0 : this.x), y: event.clientY - this.y }
+      this.canvas.setPointerCapture(event.pointerId)
+      this.cursor()
+    }
+  }
+
+  #key(event: KeyboardEvent) {
+    if (this.host.disabled || event.defaultPrevented || event.isComposing || event.altKey) return
+    const key = event.key.toLowerCase()
+    const command = event.ctrlKey || event.metaKey
+    if (command) {
+      if (key === '=' || key === '+') this.act('in')
+      else if (key === '-' || key === '_') this.act('out')
+      else if (key === '0') this.act('reset')
+      else return
+    } else if (key === ' ') this.#temporary(true)
+    else if (key === 'm') this.act(event.shiftKey ? 'vertical' : 'mirror')
+    else if (key === ',' || key === '<') this.act('left')
+    else if (key === '.' || key === '>') this.act('right')
+    else if (key === 'escape') this.act('reset')
+    else if (key === 'x') this.swap()
+    else if (shortcuts[key]) this.select(shortcuts[key])
+    else if (key === '[' || key === ']') {
+      const name = this.host.tool === 'pen' ? 'penSize' : 'eraserSize'
+      const size = this.host[name]
+      const studio = this.host.getAttribute('workspace') === 'studio'
+      const min = studio ? .7 : name === 'penSize' ? 1 : 4
+      const max = studio ? 2000 : name === 'penSize' ? 48 : 120
+      this.host[name] = Math.min(max, Math.max(min, size + (key === ']' ? 1 : -1) * Math.ceil(size / 10)))
+    } else return
+    event.preventDefault()
+  }
+}
