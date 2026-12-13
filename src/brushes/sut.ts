@@ -1,0 +1,398 @@
+import type { BrushPreset, BrushTip } from '../contract.js'
+
+const fileLimit = 32 * 1024 * 1024
+const rowLimit = 1024
+const serialWidths = [0, 1, 2, 3, 4, 6, 8, 8, 0, 0]
+const presetLimit = 64
+const utf8 = new TextDecoder('utf-8')
+const utf16le = new TextDecoder('utf-16le')
+const pngMagic = [137, 80, 78, 71, 13, 10, 26, 10]
+
+type Value = number | string | Uint8Array | null
+type Row = Map<string, Value>
+interface RecordValues {
+  values: Value[]
+  id: number
+}
+interface Column {
+  name: string
+  rowId: boolean
+}
+
+function invalid(): never {
+  throw new Error('The Clip Studio Paint brush database is damaged or unsupported.')
+}
+
+function viewOf(bytes: Uint8Array): DataView {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+}
+
+function hasSignature(bytes: Uint8Array, signature: number[]): boolean {
+  return signature.every((byte, index) => bytes[index] === byte)
+}
+
+class Cursor {
+  constructor(readonly bytes: Uint8Array, public offset = 0) {}
+
+  take(length: number): Uint8Array {
+    if (!Number.isSafeInteger(length) || length < 0 || this.offset + length > this.bytes.length) invalid()
+    const start = this.offset
+    this.offset += length
+    return this.bytes.subarray(start, this.offset)
+  }
+
+  varint(): number {
+    let value = 0
+    for (let i = 0; i < 8; i++) {
+      const byte = this.take(1)[0]
+      value = value * 128 + (byte & 0x7f)
+      if (byte < 128) return value
+    }
+    return value * 256 + this.take(1)[0]
+  }
+}
+
+function serialLength(type: number): number {
+  if (!Number.isSafeInteger(type) || type === 10 || type === 11) invalid()
+  return type < 10 ? serialWidths[type] : Math.floor((type - 12) / 2)
+}
+
+function serialValue(type: number, bytes: Uint8Array, decoder: TextDecoder): Value {
+  if (type === 0) return null
+  if (type >= 12) return type % 2 ? decoder.decode(bytes) : bytes
+  if (type === 7) return viewOf(bytes).getFloat64(0)
+  if (type === 8 || type === 9) return type - 8
+  let value = bytes[0] & 0x80 ? -1 : 0
+  for (const byte of bytes) value = value * 256 + byte
+  return value
+}
+
+// Only the column order from sqlite_schema is needed. SQL from the file is never executed.
+function readColumns(sql: string): Column[] {
+  if (sql.length > 128 * 1024 || /\bWITHOUT\s+ROWID\s*;?\s*$/i.test(sql)) invalid()
+  const tokens = sql.match(/--[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:""|[^"])*"|'(?:''|[^'])*'|`(?:``|[^`])*`|\[[^\]]*\]|[^\s(),]+|[(),]/g) ?? []
+  let depth = 0
+  let column: string[] = []
+  const columns: Column[] = []
+  function saveColumn() {
+    const [identifier, type] = column
+    if (identifier && !/^(constraint|primary|unique|check|foreign)$/i.test(identifier)) {
+      const quoted = /^["'`[]/.test(identifier)
+      const name = (quoted ? identifier.slice(1, -1) : identifier).toLowerCase()
+      const constraints = column.slice(2).join(' ')
+      columns.push({
+        name,
+        rowId: /^integer$/i.test(type) && /\bPRIMARY KEY\b/i.test(constraints) &&
+          !/\bPRIMARY KEY DESC\b/i.test(constraints),
+      })
+    }
+    column = []
+  }
+  for (const token of tokens) {
+    if (token.startsWith('--') || token.startsWith('/*')) continue
+    if (token === '(') {
+      depth++
+    } else if (token === ')') {
+      if (--depth === 0) {
+        saveColumn()
+        return columns
+      }
+    } else if (depth === 1) {
+      if (token === ',') saveColumn()
+      else column.push(token)
+    }
+  }
+  return invalid()
+}
+
+// SQLite file format, table b-trees and overflow pages: https://sqlite.org/fileformat2.html
+class SutDatabase {
+  private readonly pageSize: number
+  private readonly usableSize: number
+  private readonly decoder: TextDecoder
+  private readonly usedPages = new Set<number>()
+  private readonly tables = new Map<string, { page: number; sql: string }>()
+
+  constructor(private readonly data: Uint8Array) {
+    if (data.length < 100 || !hasSignature(data, [83, 81, 76, 105, 116, 101, 32, 102, 111, 114, 109, 97, 116, 32, 51, 0])) {
+      throw new Error('This file is not a Clip Studio Paint .sut brush database.')
+    }
+    const header = viewOf(data)
+    const size = header.getUint16(16)
+    this.pageSize = size === 1 ? 65536 : size
+    this.usableSize = this.pageSize - data[20]
+    if (this.usableSize < 480 || (this.pageSize & (this.pageSize - 1)) !== 0 || data.length % this.pageSize !== 0) invalid()
+    const encoding = header.getUint32(56)
+    if (encoding < 1 || encoding > 3) invalid()
+    this.decoder = [utf8, utf16le, new TextDecoder('utf-16be')][encoding - 1]
+    for (const { values } of this.records(1, (index) => index !== 2)) {
+      const [type, name, , page, sql] = values
+      if (type === 'table' && typeof name === 'string' && typeof page === 'number' && page > 0 && typeof sql === 'string') {
+        this.tables.set(name.toLowerCase(), { page, sql })
+      }
+    }
+  }
+
+  table(name: string, fields: string[]): Row[] {
+    const table = this.tables.get(name)
+    if (!table) return []
+    const columns = readColumns(table.sql)
+    const selected = new Set(fields)
+    const rows: Row[] = []
+    for (const record of this.records(table.page, (index) => selected.has(columns[index]?.name))) {
+      const row: Row = new Map()
+      for (let index = 0; index < columns.length; index++) {
+        const { name, rowId } = columns[index]
+        if (!selected.has(name)) continue
+        const value = record.values[index]
+        row.set(name, value ?? (rowId && Number.isSafeInteger(record.id) ? record.id : null))
+      }
+      rows.push(row)
+    }
+    return rows
+  }
+
+  private page(pageNumber: number): Uint8Array {
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber * this.pageSize > this.data.length ||
+      this.usedPages.has(pageNumber)) invalid()
+    this.usedPages.add(pageNumber)
+    const offset = (pageNumber - 1) * this.pageSize
+    return this.data.subarray(offset, offset + this.usableSize)
+  }
+
+  private *records(root: number, select: (index: number) => boolean): Generator<RecordValues> {
+    const pending = [root]
+    let rows = 0
+    while (pending.length) {
+      const pageNumber = pending.pop()!
+      const page = this.page(pageNumber)
+      const header = pageNumber === 1 ? 100 : 0
+      const type = page[header]
+      if (type !== 0x05 && type !== 0x0d) invalid()
+      const leaf = type === 0x0d
+      const pageView = viewOf(page)
+      const count = pageView.getUint16(header + 3)
+      const cells = header + (leaf ? 8 : 12)
+      if (cells + count * 2 > page.length) invalid()
+      if (!leaf) {
+        if (pending.length + count + 1 > this.data.length / this.pageSize) invalid()
+        pending.push(pageView.getUint32(header + 8))
+        for (let i = count - 1; i >= 0; i--) {
+          const offset = pageView.getUint16(cells + 2 * i)
+          if (offset < cells + 2 * count || offset + 4 > page.length) invalid()
+          pending.push(pageView.getUint32(offset))
+        }
+        continue
+      }
+      // Visit leaves in table row order.
+      for (let i = 0; i < count; i++) {
+        const offset = pageView.getUint16(cells + 2 * i)
+        if (offset < cells + 2 * count || offset + 4 > page.length) invalid()
+        if (++rows > rowLimit) invalid()
+        const cursor = new Cursor(page, offset)
+        const size = cursor.varint()
+        const id = cursor.varint()
+        const payload = this.payload(cursor, size)
+        const record = new Cursor(payload)
+        const headerLength = record.varint()
+        if (headerLength < record.offset || headerLength > payload.length || headerLength > 8192) invalid()
+        const fields = new Cursor(payload.subarray(0, headerLength), record.offset)
+        record.offset = headerLength
+        const values: Value[] = []
+        while (fields.offset < headerLength) {
+          if (values.length >= 2048) invalid()
+          const type = fields.varint()
+          const bytes = record.take(serialLength(type))
+          values.push(select(values.length) ? serialValue(type, bytes, this.decoder) : null)
+        }
+        if (record.offset !== payload.length) invalid()
+        yield { id, values }
+      }
+    }
+  }
+
+  private payload(cursor: Cursor, size: number): Uint8Array {
+    if (!Number.isSafeInteger(size) || size > this.data.length) invalid()
+    const usable = this.usableSize
+    const maximum = usable - 35
+    if (size <= maximum) return cursor.take(size)
+
+    // Large payloads keep a prefix in the cell, then continue through overflow pages.
+    const minimum = Math.floor((usable - 12) * 32 / 255) - 23
+    const candidate = minimum + (size - minimum) % (usable - 4)
+    const local = cursor.take(candidate <= maximum ? candidate : minimum)
+    let next = viewOf(cursor.take(4)).getUint32(0)
+    const result = new Uint8Array(size)
+    result.set(local)
+    let offset = local.length
+    while (offset < size) {
+      const overflow = this.page(next)
+      const count = Math.min(usable - 4, size - offset)
+      result.set(overflow.subarray(4, 4 + count), offset)
+      offset += count
+      next = viewOf(overflow).getUint32(0)
+    }
+    if (next !== 0) invalid()
+    return result
+  }
+}
+
+function numeric(row: Row, name: string, fallback: number): number {
+  const value = row.get(name)
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function text(row: Row, name: string): string {
+  const value = row.get(name)
+  return typeof value === 'string' ? value : ''
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value))
+}
+
+function usefulPressure(value: Value | undefined): boolean {
+  if (!(value instanceof Uint8Array) || value.length < 40) return false
+  const view = viewOf(value)
+  const header = view.getUint32(0)
+  return header >= 40 && header <= value.length && (view.getUint32(8) & 0x10) !== 0 && view.getInt32(12) < 100
+}
+
+function firstTipPath(value: Value | undefined): string {
+  if (value instanceof Uint8Array && value.length >= 16) {
+    const view = viewOf(value)
+    const headerSize = view.getUint32(0)
+    if (view.getUint32(4) > 0 && headerSize >= 8 && headerSize <= value.length - 8) {
+      const itemSize = view.getUint32(headerSize)
+      const pathSize = view.getUint32(headerSize + 4)
+      if (itemSize >= 8 && headerSize + itemSize <= value.length && pathSize > 0 && pathSize % 2 === 0 &&
+        pathSize <= Math.min(itemSize - 8, 4096)) {
+        return utf16le.decode(value.subarray(headerSize + 8, headerSize + 8 + pathSize)).replace(/\0+$/, '')
+      }
+    }
+  }
+  throw new Error('This Clip Studio Paint brush has an unsupported tip reference.')
+}
+
+function findThumbnail(data: Uint8Array): Uint8Array | undefined {
+  // Embedded CSP materials are tar archives. Only open the identified PNG in memory.
+  for (let offset = 0; offset + 512 <= data.length;) {
+    const header = data.subarray(offset, offset + 512)
+    const name = utf8.decode(header.subarray(0, 100)).split('\0', 1)[0].replaceAll('\\', '/')
+    if (!name) return
+    const octal = utf8.decode(header.subarray(124, 136)).replace(/\0.*$/, '').trim()
+    if (!/^[0-7]+$/.test(octal)) return
+    const size = Number.parseInt(octal, 8)
+    offset += 512
+    if (size > data.length - offset) return
+    if ((header[156] === 0 || header[156] === 48) && /(?:^|\/)thumbnail\/thumbnail\.png$/i.test(name)) {
+      return data.subarray(offset, offset + size)
+    }
+    offset += Math.ceil(size / 512) * 512
+  }
+}
+
+async function readTip(png: Uint8Array, flipX: boolean, flipY: boolean): Promise<BrushTip> {
+  if (png.length < 33 || !hasSignature(png, pngMagic) ||
+    utf8.decode(png.subarray(12, 16)) !== 'IHDR') {
+    throw new Error('The embedded Clip Studio Paint brush tip is not a supported PNG.')
+  }
+  const view = viewOf(png)
+  const sourceWidth = view.getUint32(16)
+  const sourceHeight = view.getUint32(20)
+  if (!sourceWidth || !sourceHeight || sourceWidth > 4096 || sourceHeight > 4096 || sourceWidth * sourceHeight > 4_000_000) {
+    throw new Error('The embedded Clip Studio Paint brush tip is too large or has invalid dimensions.')
+  }
+  const scale = Math.min(1, 256 / Math.max(sourceWidth, sourceHeight))
+  const width = Math.max(1, Math.round(sourceWidth * scale))
+  const height = Math.max(1, Math.round(sourceHeight * scale))
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
+    throw new Error('This browser cannot decode the embedded Clip Studio Paint brush tip.')
+  }
+
+  try {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(png)], { type: 'image/png' }), {
+      resizeWidth: width, resizeHeight: height, resizeQuality: 'high',
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) {
+      image.close()
+      throw new Error('Missing canvas context')
+    }
+    try {
+      context.translate(flipX ? width : 0, flipY ? height : 0)
+      context.scale(flipX ? -1 : 1, flipY ? -1 : 1)
+      context.drawImage(image, 0, 0, width, height)
+    } finally {
+      image.close()
+    }
+    const { data } = context.getImageData(0, 0, width, height)
+    const useTransparency = data.some((byte, index) => index % 4 === 3 && byte !== 255)
+    let alpha = ''
+    let hasInk = false
+    for (let i = 0; i < data.length; i += 4) {
+      const value = useTransparency ? data[i + 3] : 255 - Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
+      hasInk ||= value > 0
+      alpha += String.fromCharCode(value)
+    }
+    if (!hasInk) throw new Error('Empty brush tip')
+    return { width, height, alpha: btoa(alpha) }
+  } catch {
+    throw new Error('The browser could not decode the embedded Clip Studio Paint brush tip.')
+  }
+}
+
+const nodeFields = ['nodename', 'nodevariantid', 'nodeinitvariantid']
+const variantFields = [
+  'variantid', 'brushsize', 'brushsizeunit', 'opacity', 'brushflow', 'brushhardness',
+  'brushinterval', 'brushautointervaltype', 'brushthickness', 'brushverticalthicknes',
+  'brushrotation', 'brushsizeeffector', 'brushusepatternimage', 'brushpatternimagearray',
+  'brushpatternreversehorizontal', 'brushpatternreversevertical',
+]
+
+/** Reads CSP brush settings and, when available, its embedded primary tip thumbnail. */
+export async function readSut(data: Uint8Array, name: string): Promise<BrushPreset[]> {
+  if (data.byteLength > fileLimit) throw new Error('Clip Studio Paint brush files must be 32 MiB or smaller.')
+  const database = new SutDatabase(data)
+  const nodes = database.table('node', nodeFields)
+  const variants = new Map(database.table('variant', variantFields).map((row) => [row.get('variantid'), row]))
+  const brushes: BrushPreset[] = []
+  let materials: Map<string, Value | undefined> | undefined
+  for (const node of nodes) {
+    const id = numeric(node, 'nodevariantid', 0) || numeric(node, 'nodeinitvariantid', 0)
+    const variant = id && variants.get(id)
+    if (!variant || !Number.isFinite(numeric(variant, 'brushsize', NaN))) continue
+    if (brushes.length === presetLimit) throw new Error('This Clip Studio Paint file contains too many brush presets.')
+    const autoInterval = numeric(variant, 'brushautointervaltype', 0)
+    const rotation = numeric(variant, 'brushrotation', 0) + (numeric(variant, 'brushverticalthicknes', 0) ? 90 : 0)
+    // CSP can store physical size units without a canvas resolution. Use its default 350 dpi.
+    const unit = [1, 350 / 2.54, 350 / 25.4, 350, 350 / 72][numeric(variant, 'brushsizeunit', 0)] ?? 1
+    const brush: BrushPreset = {
+      name: (text(node, 'nodename').trim() || name.trim() || 'Clip Studio Paint brush').slice(0, 128),
+      size: clamp(numeric(variant, 'brushsize', 6) * unit, 0.7, 2000),
+      opacity: clamp(numeric(variant, 'opacity', 100), 1, 100),
+      flow: clamp(numeric(variant, 'brushflow', 100), 1, 100),
+      hardness: clamp(numeric(variant, 'brushhardness', 100), 0, 100),
+      spacing: clamp(autoInterval ? ([5, 10, 25][autoInterval - 1] ?? 10) : numeric(variant, 'brushinterval', 10), 1, 500),
+      roundness: clamp(numeric(variant, 'brushthickness', 100), 1, 100),
+      angle: ((rotation % 360 + 540) % 360) - 180,
+      pressure: usefulPressure(variant.get('brushsizeeffector')),
+    }
+    if (numeric(variant, 'brushusepatternimage', 0)) {
+      const path = firstTipPath(variant.get('brushpatternimagearray'))
+      materials ??= new Map(database.table('materialfile', ['originalpath', 'filedata'])
+        .map((row) => [text(row, 'originalpath'), row.get('filedata')]))
+      const archive = materials.get(path)
+      const thumbnail = archive instanceof Uint8Array && findThumbnail(archive)
+      if (!thumbnail) throw new Error('This Clip Studio Paint brush needs a tip material without an embedded PNG preview.')
+      brush.tip = await readTip(thumbnail, Boolean(numeric(variant, 'brushpatternreversehorizontal', 0)),
+        Boolean(numeric(variant, 'brushpatternreversevertical', 0)))
+    }
+    brushes.push(brush)
+  }
+  if (!brushes.length) throw new Error('No supported Clip Studio Paint brush presets were found in this .sut file.')
+  return brushes
+}
