@@ -1,7 +1,7 @@
 import { maxOperations, maxSamples, surface } from '../contract.js'
 import type { ExportOptions, Sample, SketchDocument } from '../contract.js'
 import { readExportOptions, renderPng } from './export.js'
-import { readBrush, readDocument, snapshot, variesPressure, writeLiveSample } from './model.js'
+import { readBrush, readDocument, snapshot, supportsPressure, TipBudget, variesPressure, writeLiveSample } from './model.js'
 import type { Brush, PackedOperation, PackedStroke } from './model.js'
 import { Renderer, resizeCanvas } from './render.js'
 
@@ -10,6 +10,8 @@ export class Drawing {
   #operations: PackedOperation[] = []
   #sampleCount = 0
   #penCount = 0
+  #brushCount = 0
+  #tips = new TipBudget()
   #active?: PackedStroke
   #minPressure = 0
   #maxPressure = 0
@@ -21,6 +23,10 @@ export class Drawing {
 
   get empty(): boolean {
     return this.#penCount === 0 && this.#active?.tool !== 'pen'
+  }
+
+  get version(): 1 | 2 {
+    return this.#brushCount || this.#active?.brush ? 2 : 1
   }
 
   get canUndo(): boolean {
@@ -38,7 +44,7 @@ export class Drawing {
   resize(width: number, height: number): void {
     if (width === this.canvas.width && height === this.canvas.height) return
     resizeCanvas(this.canvas, width, height)
-    this.#renderer?.replay(this.#operations, this.#active, true)
+    this.#renderer?.replay(this.#operations, this.#active, true, true)
   }
 
   begin(brush: Brush, sample: Sample): boolean {
@@ -47,8 +53,8 @@ export class Drawing {
       return false
     }
 
-    const settings = readBrush(brush.tool, brush.size, brush.color)
-    if (!settings) return false
+    const settings = readBrush(brush.tool, brush.size, brush.color, brush.brush)
+    if (!settings || !this.#tips.add(settings.brush?.tip)) return false
     const samples = new Float32Array(Math.min(16, maxSamples - this.#sampleCount) * 3)
     writeLiveSample(samples, 0, sample)
     this.#minPressure = this.#maxPressure = samples[2]
@@ -72,14 +78,14 @@ export class Drawing {
     writeLiveSample(stroke.samples, offset, sample)
     stroke.used = nextLength
 
-    if (stroke.tool === 'pen' && !stroke.pressureSensitive) {
+    if (supportsPressure(stroke) && !stroke.pressureSensitive) {
       const pressure = stroke.samples[offset + 2]
       this.#minPressure = Math.min(this.#minPressure, pressure)
       this.#maxPressure = Math.max(this.#maxPressure, pressure)
       if (variesPressure(this.#minPressure, this.#maxPressure)) {
         stroke.pressureSensitive = true
         // Earlier marks now have different widths. Apply the transition once per stroke.
-        this.#renderer?.replay(this.#operations, stroke)
+        this.#renderer?.replay(this.#operations, stroke, false, true)
         return
       }
     }
@@ -94,7 +100,9 @@ export class Drawing {
     this.#operations.push(stroke)
     this.#sampleCount += stroke.used / 3
     if (stroke.tool === 'pen') this.#penCount++
+    if (stroke.brush) this.#brushCount++
     this.#active = undefined
+    this.#renderer?.finish()
     return true
   }
 
@@ -106,6 +114,8 @@ export class Drawing {
     if (removed.type === 'stroke') {
       this.#sampleCount -= removed.used / 3
       if (removed.tool === 'pen') this.#penCount--
+      if (removed.brush) this.#brushCount--
+      this.#tips.delete(removed.brush?.tip)
     } else {
       for (let index = this.#operations.length - 1; index >= 0; index--) {
         const operation = this.#operations[index]
@@ -130,14 +140,16 @@ export class Drawing {
   getDocument(): SketchDocument {
     const operations = this.#operations.map(snapshot)
     if (this.#active) operations.push(snapshot(this.#active))
-    return { version: 1, ...surface, operations }
+    return { version: this.version, ...surface, operations }
   }
 
   loadDocument(value: unknown): void {
-    const { operations, sampleCount, penCount } = readDocument(value)
+    const { operations, sampleCount, penCount, brushCount, tips } = readDocument(value)
     this.#operations = operations
     this.#sampleCount = sampleCount
     this.#penCount = penCount
+    this.#brushCount = brushCount
+    this.#tips = tips
     this.#active = undefined
     this.#renderer?.replay(operations)
   }

@@ -1,4 +1,5 @@
 import { surface } from '../contract.js'
+import type { BrushSettings, BrushTip } from '../contract.js'
 import type { PackedOperation, PackedStroke } from './model.js'
 
 export function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
@@ -58,48 +59,303 @@ function paintSample(context: CanvasRenderingContext2D, stroke: PackedStroke, of
   context.fill()
 }
 
-export class Renderer {
-  constructor(private readonly context: CanvasRenderingContext2D) {
-    this.#project()
+function projection({ width, height }: HTMLCanvasElement) {
+  const scale = Math.min(width / surface.width, height / surface.height)
+  return { scale, x: (width - surface.width * scale) / 2, y: (height - surface.height * scale) / 2 }
+}
+
+function project(context: CanvasRenderingContext2D): void {
+  const { canvas } = context
+  const { scale, x, y } = projection(canvas)
+  context.save()
+  context.setTransform(scale, 0, 0, scale, x, y)
+  if (canvas.width * surface.height !== canvas.height * surface.width) {
+    context.beginPath()
+    context.rect(0, 0, surface.width, surface.height)
+    context.clip()
+  }
+}
+
+function readTipPixels(context: CanvasRenderingContext2D, tip: BrushTip, color: string, hardness: number): void {
+  const image = context.createImageData(tip.width, tip.height)
+  const alpha = atob(tip.alpha)
+  const rgb = Number.parseInt(color.slice(1), 16)
+  const gamma = 1 + (100 - hardness) / 50
+  for (let index = 0, offset = 0; index < alpha.length; index++, offset += 4) {
+    image.data[offset] = rgb >>> 16
+    image.data[offset + 1] = (rgb >>> 8) & 0xff
+    image.data[offset + 2] = rgb & 0xff
+    image.data[offset + 3] = (alpha.charCodeAt(index) / 255) ** gamma * 255
+  }
+  context.putImageData(image, 0, 0)
+}
+
+interface StampKey {
+  color: string
+  hardness: number
+  tip?: BrushTip
+}
+
+interface Bounds {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+class StudioStroke {
+  #distanceFromDab = 0
+  #dabCount = 0
+  #dirty?: Bounds
+  readonly #width: number
+  readonly #height: number
+  readonly #angle: number
+  readonly #spacing: number
+  readonly #segmentDabs: number
+
+  constructor(
+    private readonly context: CanvasRenderingContext2D,
+    private readonly settings: BrushSettings,
+    size: number,
+    private readonly image?: HTMLCanvasElement,
+    readonly layer?: CanvasRenderingContext2D,
+    readonly baseline?: CanvasRenderingContext2D,
+  ) {
+    const { tip } = settings
+    const longestSide = tip ? Math.max(tip.width, tip.height) : 1
+    this.#width = tip ? tip.width / longestSide : 1
+    this.#height = (tip ? tip.height / longestSide : 1) * settings.roundness / 100
+    this.#angle = settings.angle * Math.PI / 180
+    this.#spacing = Math.max(0.35, size * settings.spacing / 100)
+    // Keep long input jumps and exceptionally wide tips from flooding the canvas with dabs.
+    const maxDabArea = size ** 2 * 2.25 * this.#width * this.#height
+    this.#segmentDabs = Math.max(1, Math.min(64, Math.floor(4_000_000 / maxDabArea)))
   }
 
-  #project(): void {
-    const { context } = this
-    const { width, height } = context.canvas
-    const scale = Math.min(width / surface.width, height / surface.height)
-    context.save()
-    context.setTransform(
-      scale, 0, 0, scale, (width - surface.width * scale) / 2, (height - surface.height * scale) / 2,
-    )
-    if (width * surface.height !== height * surface.width) {
+  get opacity(): number {
+    return this.settings.opacity / 100
+  }
+
+  takeDirty(): Bounds | undefined {
+    const bounds = this.#dirty
+    this.#dirty = undefined
+    return bounds
+  }
+
+  #dab(x: number, y: number, diameter: number): void {
+    const { context, image } = this
+    const width = diameter * this.#width
+    const height = diameter * this.#height
+    if (image && this.#angle) {
+      context.save()
+      context.translate(x, y)
+      context.rotate(this.#angle)
+      context.drawImage(image, -width / 2, -height / 2, width, height)
+      context.restore()
+    } else if (image) {
+      context.drawImage(image, x - width / 2, y - height / 2, width, height)
+    } else {
       context.beginPath()
-      context.rect(0, 0, surface.width, surface.height)
-      context.clip()
+      context.ellipse(x, y, width / 2, height / 2, this.#angle, 0, Math.PI * 2)
+      context.fill()
     }
+    this.#dabCount++
+
+    if (!this.layer) return
+    // Enclose a rectangular imported tip under any rotation.
+    const radius = Math.hypot(width, height) / 2
+    const dirty = this.#dirty
+    this.#dirty = dirty ? {
+      left: Math.min(dirty.left, x - radius), top: Math.min(dirty.top, y - radius),
+      right: Math.max(dirty.right, x + radius), bottom: Math.max(dirty.bottom, y + radius),
+    } : { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius }
+  }
+
+  paint(stroke: PackedStroke, offset: number): void {
+    const { samples } = stroke
+    const x = samples[offset] * surface.width
+    const y = samples[offset + 1] * surface.height
+    const diameter = radius(stroke, offset) * 2
+    if (offset === 0) {
+      this.#dab(x, y, diameter)
+      return
+    }
+
+    const startX = samples[offset - 3] * surface.width
+    const startY = samples[offset - 2] * surface.height
+    const dx = x - startX
+    const dy = y - startY
+    const distance = Math.hypot(dx, dy)
+    const startDiameter = radius(stroke, offset - 3) * 2
+    if (distance === 0) {
+      if (diameter > startDiameter) this.#dab(x, y, diameter)
+      return
+    }
+
+    const spacing = Math.max(this.#spacing * Math.max(1, this.#dabCount / 8192), distance / this.#segmentDabs)
+    let along = Math.max(0, spacing - this.#distanceFromDab)
+    if (along > distance) {
+      this.#distanceFromDab += distance
+      return
+    }
+
+    for (; along <= distance; along += spacing) {
+      const fraction = along / distance
+      this.#dab(startX + dx * fraction, startY + dy * fraction, startDiameter + (diameter - startDiameter) * fraction)
+    }
+    this.#distanceFromDab = distance - (along - spacing)
+  }
+}
+
+export class Renderer {
+  #studio?: StudioStroke
+  #stamp?: CanvasRenderingContext2D
+  #stampKey?: StampKey
+  #layer?: CanvasRenderingContext2D
+  #baseline?: CanvasRenderingContext2D
+
+  constructor(private readonly context: CanvasRenderingContext2D) {
+    project(context)
+  }
+
+  #newContext(): CanvasRenderingContext2D | undefined {
+    return this.context.canvas.ownerDocument.createElement('canvas').getContext('2d') ?? undefined
+  }
+
+  #stampImage({ hardness, tip }: BrushSettings, color: string): HTMLCanvasElement | undefined {
+    if (!tip && hardness === 100) return
+    const context = this.#stamp ??= this.#newContext()
+    if (!context) return
+    const { canvas } = context
+    const key = this.#stampKey
+    if (key?.color === color && key.hardness === hardness && key.tip?.alpha === tip?.alpha
+      && key.tip?.width === tip?.width && key.tip?.height === tip?.height) return canvas
+
+    this.#stampKey = { color, hardness, tip }
+    resizeCanvas(canvas, tip?.width ?? 256, tip?.height ?? 256)
+    if (tip) {
+      readTipPixels(context, tip, color, hardness)
+    } else {
+      context.clearRect(0, 0, 256, 256)
+      const gradient = context.createRadialGradient(128, 128, 128 * hardness / 100, 128, 128, 128)
+      gradient.addColorStop(0, color)
+      gradient.addColorStop(1, `${color}00`)
+      context.fillStyle = gradient
+      context.fillRect(0, 0, 256, 256)
+    }
+    return canvas
+  }
+
+  #start(stroke: PackedStroke, live: boolean): void {
+    this.#studio?.layer?.restore()
+    this.#studio = undefined
+    const { context } = this
+    const mode = stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
+    context.globalCompositeOperation = mode
+    context.fillStyle = stroke.color
+    const { brush } = stroke
+    if (!brush) {
+      context.globalAlpha = 1
+      paintSample(context, stroke, 0)
+      return
+    }
+
+    let layer: CanvasRenderingContext2D | undefined
+    let baseline: CanvasRenderingContext2D | undefined
+    if (brush.opacity < 100) {
+      layer = this.#layer ??= this.#newContext()
+      if (live) {
+        baseline = this.#baseline ??= this.#newContext()
+        if (!baseline) layer = undefined
+      }
+    }
+    if (layer) {
+      const { width, height } = context.canvas
+      resizeCanvas(layer.canvas, width, height)
+      layer.clearRect(0, 0, width, height)
+      project(layer)
+      layer.fillStyle = stroke.color
+      if (baseline) {
+        resizeCanvas(baseline.canvas, width, height)
+        baseline.clearRect(0, 0, width, height)
+        baseline.drawImage(context.canvas, 0, 0)
+      }
+    }
+
+    const target = layer ?? context
+    target.globalAlpha = brush.flow / 100 * (layer ? 1 : brush.opacity / 100)
+    this.#studio = new StudioStroke(target, brush, stroke.size, this.#stampImage(brush, stroke.color), layer, baseline)
+    this.#studio.paint(stroke, 0)
+  }
+
+  #composite(stroke: PackedStroke): void {
+    const studio = this.#studio
+    if (!studio?.layer) return
+    const dirty = studio.takeDirty()
+    if (!dirty) return
+
+    const { context } = this
+    const { canvas } = context
+    const { scale, x, y } = projection(canvas)
+    const left = Math.max(0, Math.floor(x + dirty.left * scale) - 2)
+    const top = Math.max(0, Math.floor(y + dirty.top * scale) - 2)
+    const width = Math.min(canvas.width, Math.ceil(x + dirty.right * scale) + 2) - left
+    const height = Math.min(canvas.height, Math.ceil(y + dirty.bottom * scale) + 2) - top
+    if (width <= 0 || height <= 0) return
+    const region = [left, top, width, height] as const
+
+    // Composite the stroke in backing pixels, including the layer's projected clipping.
+    context.restore()
+    context.save()
+    if (studio.baseline) {
+      context.clearRect(...region)
+      context.drawImage(studio.baseline.canvas, ...region, ...region)
+    }
+    context.globalAlpha = studio.opacity
+    context.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
+    context.drawImage(studio.layer.canvas, ...region, ...region)
+    context.restore()
+    project(context)
   }
 
   start(stroke: PackedStroke): void {
-    this.context.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
-    this.context.fillStyle = stroke.color
-    paintSample(this.context, stroke, 0)
+    this.#start(stroke, true)
+    this.#composite(stroke)
   }
 
   extend(stroke: PackedStroke): void {
-    paintSample(this.context, stroke, stroke.used - 3)
+    this.#paint(stroke, stroke.used - 3)
+    this.#composite(stroke)
   }
 
-  #stroke(stroke: PackedStroke): void {
-    this.start(stroke)
-    for (let offset = 3; offset < stroke.used; offset += 3) paintSample(this.context, stroke, offset)
+  finish(): void {
+    this.#studio = undefined
+    this.context.globalAlpha = 1
+    if (this.#layer) resizeCanvas(this.#layer.canvas, 0, 0)
+    if (this.#baseline) resizeCanvas(this.#baseline.canvas, 0, 0)
   }
 
-  replay(operations: readonly PackedOperation[], active?: PackedStroke, resized = false): void {
+  #paint(stroke: PackedStroke, offset: number): void {
+    if (this.#studio) this.#studio.paint(stroke, offset)
+    else paintSample(this.context, stroke, offset)
+  }
+
+  #stroke(stroke: PackedStroke, live = false): void {
+    this.#start(stroke, live)
+    for (let offset = 3; offset < stroke.used; offset += 3) this.#paint(stroke, offset)
+    this.#composite(stroke)
+  }
+
+  replay(
+    operations: readonly PackedOperation[], active?: PackedStroke, resized = false, continueActive = false,
+  ): void {
     const { context } = this
+    this.finish()
     if (!resized) {
       context.restore()
       context.clearRect(0, 0, context.canvas.width, context.canvas.height)
     }
-    this.#project()
+    project(context)
 
     let start = operations.length
     while (start > 0 && operations[start - 1].type !== 'clear') start--
@@ -107,6 +363,7 @@ export class Renderer {
       const operation = operations[index]
       if (operation.type === 'stroke') this.#stroke(operation)
     }
-    if (active) this.#stroke(active)
+    if (active) this.#stroke(active, continueActive)
+    if (!active || !continueActive) this.finish()
   }
 }
