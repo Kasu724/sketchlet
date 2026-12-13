@@ -159,3 +159,32 @@ test('PNG rejects invalid dimensions, invalid color, missing context and null bl
   })
   expect(failures).toEqual(Array(7).fill(true))
 })
+
+test('a synchronous stroke listener can replace history during undo or clear', async ({ page }) => {
+  for (const action of ['undo', 'clear'] as const) {
+    const result = await pad(page).evaluate((el: SketchletCanvas, action) => {
+      const target = el.shadowRoot!.querySelector('canvas')!
+      const dot = { type: 'stroke', tool: 'pen', color: '#ababab', size: 5, samples: [[0.1, 0.1, 0.5]] }
+      el.addEventListener('sketchlet-change', () => {
+        el.loadDocument({ version: 1, width: 1200, height: 900, operations: [dot] })
+      }, { once: true })
+      target.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 12, isPrimary: true, buttons: 1 }))
+      const changed = el[action]()
+      const operations = el.getDocument().operations
+      return [changed, operations.length, operations[0]?.type]
+    }, action)
+    expect(result).toEqual([false, 1, 'stroke'])
+  }
+})
+
+test('a full history exposes the limit and recovers with undo', async ({ page }) => {
+  await pad(page).evaluate((el: SketchletCanvas) => {
+    const dot = { type: 'stroke', tool: 'pen', color: '#123456', size: 5, samples: [[0.1, 0.1, 0.5]] }
+    el.loadDocument({ version: 1, width: 1200, height: 900, operations: Array(10000).fill(dot) })
+  })
+  await expect(pad(page).getByText('History full.', { exact: false })).toBeVisible()
+  await expect(pad(page).getByRole('button', { name: 'Clear' })).toBeDisabled()
+  await pad(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(pad(page).getByRole('button', { name: 'Clear' })).toBeEnabled()
+  await expect(canvas(page)).toHaveAttribute('aria-disabled', 'false')
+})

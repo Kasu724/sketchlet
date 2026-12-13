@@ -26,6 +26,14 @@ export class Drawing {
     return this.#operations.length > 0 || this.#active !== undefined
   }
 
+  get canClear(): boolean {
+    return !this.empty && this.#operations.length + Number(!!this.#active) < maxOperations
+  }
+
+  get full(): boolean {
+    return !this.#active && (this.#operations.length >= maxOperations || this.#sampleCount >= maxSamples)
+  }
+
   resize(width: number, height: number): void {
     if (width === this.canvas.width && height === this.canvas.height) return
     resizeCanvas(this.canvas, width, height)
@@ -33,7 +41,7 @@ export class Drawing {
   }
 
   begin(brush: Brush, sample: Sample): boolean {
-    if (this.#active || this.#operations.length >= maxOperations || this.#sampleCount >= maxSamples
+    if (this.#active || this.full
       || (brush.tool === 'eraser' && this.empty)) {
       return false
     }
@@ -111,7 +119,7 @@ export class Drawing {
 
   clear(): boolean {
     this.finish()
-    if (this.empty || this.#operations.length >= maxOperations) return false
+    if (!this.canClear) return false
     this.#operations.push({ type: 'clear' })
     this.#penCount = 0
     this.#renderer?.replay(this.#operations)

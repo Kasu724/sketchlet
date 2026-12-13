@@ -47,7 +47,7 @@ class Canvas extends EventTarget {
 
   pointer(type: string, options: Partial<PointerEvent> = {}): PointerEvent {
     const event = Object.assign(new Event(type, { cancelable: true }), {
-      pointerId: 1, isPrimary: true, button: 0, pointerType: 'mouse', clientX: 10, clientY: 20, pressure: 0.5,
+      pointerId: 1, isPrimary: true, button: 0, buttons: 1, pointerType: 'mouse', clientX: 10, clientY: 20, pressure: 0.5,
     }, options) as PointerEvent
     this.dispatchEvent(event)
     return event
@@ -266,4 +266,16 @@ test('uses the current projection when the canvas resizes during a stroke', () =
   expect(drawing.begin.mock.calls[0][1]).toEqual([0.5, 0.5, 0.5])
   expect(drawing.append).toHaveBeenCalledExactlyOnceWith([0.75, 0.25, 0.5])
   expect(changed).toHaveBeenCalledTimes(1)
+})
+
+test('releasing the drawing button ends a chorded mouse stroke', () => {
+  const { input, canvas, drawing, changed } = setup()
+  input.connect()
+  canvas.pointer('pointerdown')
+  canvas.pointer('pointermove', { clientX: 30, buttons: 3 })
+  canvas.pointer('pointermove', { clientX: 60, buttons: 2 })
+  canvas.pointer('pointermove', { clientX: 90, buttons: 2 })
+  canvas.pointer('pointerup', { button: 2, buttons: 0 })
+  expect(drawing.append).toHaveBeenCalledOnce()
+  expect(changed).toHaveBeenCalledOnce()
 })

@@ -16,6 +16,7 @@ export function createElementClass(): CustomElementConstructor {
   return class SketchletElement extends HTMLElement implements SketchletCanvas {
     static observedAttributes = ['disabled', 'label']
 
+    #historyRevision = 0
     #tool: Tool = 'pen'
     #color: string = palette.Ink
     #penSize: number = sizes.pen.initial
@@ -46,10 +47,11 @@ export function createElementClass(): CustomElementConstructor {
     }
 
     #sync() {
-      this.#view.sync(this.#drawing.empty, this.#drawing.canUndo)
+      this.#view.sync(this.#drawing)
     }
 
     #changed(reason: ChangeDetail['reason']) {
+      if (reason !== 'stroke') this.#historyRevision++
       this.#sync()
       this.dispatchEvent(new CustomEvent<ChangeDetail>('sketchlet-change', {
         bubbles: true,
@@ -99,19 +101,17 @@ export function createElementClass(): CustomElementConstructor {
       this.#changed('load')
     }
 
-    undo() {
+    #edit(action: 'undo' | 'clear') {
+      // Finishing can synchronously notify a host that replaces or edits history.
+      const revision = this.#historyRevision
       this.#input.finish()
-      if (!this.#drawing.undo()) return false
-      this.#changed('undo')
+      if (revision !== this.#historyRevision || !this.#drawing[action]()) return false
+      this.#changed(action)
       return true
     }
 
-    clear() {
-      this.#input.finish()
-      if (!this.#drawing.clear()) return false
-      this.#changed('clear')
-      return true
-    }
+    undo() { return this.#edit('undo') }
+    clear() { return this.#edit('clear') }
 
     exportPng(options?: ExportOptions) { return this.#drawing.exportPng(options) }
   }

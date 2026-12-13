@@ -181,6 +181,11 @@ export class Input {
     const active = this.#active
     if (active?.id !== event.pointerId) return
 
+    // Chorded buttons report pointermove when the drawing button is released first.
+    if ((event.pointerType === 'mouse' || event.pointerType === 'pen') && !(event.buttons & 1)) {
+      this.finish()
+      return
+    }
     const rect = this.canvas.getBoundingClientRect()
     const events = event.getCoalescedEvents?.()
     for (const point of events?.length ? events : [event]) {

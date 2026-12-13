@@ -1,3 +1,4 @@
+import type { Drawing } from '../core/drawing.js'
 import { palette, sizes, type SketchletCanvas, type Tool } from '../contract.js'
 import { styles } from './styles.js'
 
@@ -45,6 +46,7 @@ export function createView(root: ShadowRoot, host: SketchletCanvas) {
       <div class="paper">
         <canvas tabindex="0" width="4" height="3" aria-describedby="hint"></canvas>
         <p class="hint" id="hint">Draw here with your pen, mouse, or finger.</p>
+        <p class="locked" id="limit" hidden>History full. Undo to continue.</p>
         <p class="locked" id="locked" hidden>${icon('lock')}Drawing locked</p>
       </div>
     </div>`
@@ -59,6 +61,7 @@ export function createView(root: ShadowRoot, host: SketchletCanvas) {
   const undo = root.querySelector<HTMLButtonElement>('[data-action="undo"]')!
   const clear = root.querySelector<HTMLButtonElement>('[data-action="clear"]')!
   const hint = root.querySelector<HTMLElement>('#hint')!
+  const limit = root.querySelector<HTMLElement>('#limit')!
   const locked = root.querySelector<HTMLElement>('#locked')!
   const settings = [...toolButtons, ...swatches, range, number, color]
 
@@ -125,7 +128,7 @@ export function createView(root: ShadowRoot, host: SketchletCanvas) {
   let syncedSize: number | undefined
   return {
     canvas,
-    sync(empty: boolean, canUndo: boolean) {
+    sync({ empty, canUndo, canClear, full }: Drawing) {
       const { disabled, tool } = host
       const size = tool === 'pen' ? host.penSize : host.eraserSize
       const { min, max } = sizes[tool]
@@ -151,12 +154,13 @@ export function createView(root: ShadowRoot, host: SketchletCanvas) {
       color.classList.toggle('is-custom', !swatches.some(swatch => swatch.dataset.color === host.color))
       for (const control of settings) control.disabled = disabled
       undo.disabled = disabled || !canUndo
-      clear.disabled = disabled || empty
+      clear.disabled = disabled || !canClear
       canvas.setAttribute('aria-label', host.label)
-      canvas.setAttribute('aria-disabled', String(disabled))
-      canvas.setAttribute('aria-describedby', disabled ? 'locked' : 'hint')
+      canvas.setAttribute('aria-disabled', String(disabled || full))
+      canvas.setAttribute('aria-describedby', disabled ? 'locked' : full ? 'limit' : 'hint')
       canvas.tabIndex = disabled ? -1 : 0
-      hint.hidden = disabled || !empty
+      limit.hidden = disabled || !full
+      hint.hidden = disabled || full || !empty
       locked.hidden = !disabled
     },
   }
