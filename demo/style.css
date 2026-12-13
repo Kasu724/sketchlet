@@ -181,8 +181,8 @@ code { font: inherit; }
 .studio-page .mode-link { display:block; color:#c4c9d2; font-size:12px; white-space:nowrap }
 .studio-page .mode-link:hover { color:white; text-decoration:underline }
 .studio-page .integration, .studio-page .header-note, .studio-page .host-state, .studio-page #action-status { display:none }
-.studio-page #action-status:has(+ *) { display:none }
-.studio-page .host-bar { margin:0 0 0 auto; width:auto; display:flex; border:none; min-height:0 }
+
+.studio-page .host-bar { margin:0 0 0 auto; width:auto; display:flex; border:none; min-height:0; padding:0 }
 .studio-page .host-actions { gap:6px }
 .studio-page .host-actions button { padding:0 10px; border-radius:4px; min-height:30px; font-size:12px; color:#e5e6e9; background:transparent; border:none }
 .studio-page .host-actions button:hover { background:#41434b }

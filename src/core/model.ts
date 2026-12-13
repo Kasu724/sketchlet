@@ -4,13 +4,17 @@ import type { BrushSettings, BrushTip, Operation, Sample, Tool } from '../contra
 const maxTipBytes = 4 * 1024 * 1024
 const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
+function maskKey(tip: BrushTip) {
+  return tip.width + ':' + tip.alpha
+}
+
 export class TipBudget {
   readonly #masks = new Map<string, { alpha: string, count: number }>()
   #bytes = 0
 
   add(tip: BrushTip | undefined): boolean {
     if (!tip) return true
-    const existing = this.#masks.get(tip.alpha)
+    const existing = this.#masks.get(maskKey(tip))
     if (existing) {
       // Retain one copy even when the document supplied separate strings for every stroke.
       tip.alpha = existing.alpha
@@ -19,17 +23,17 @@ export class TipBudget {
     }
     const bytes = tip.width * tip.height
     if (this.#bytes + bytes > maxTipBytes) return false
-    this.#masks.set(tip.alpha, { alpha: tip.alpha, count: 1 })
+    this.#masks.set(maskKey(tip), { alpha: tip.alpha, count: 1 })
     this.#bytes += bytes
     return true
   }
 
   delete(tip: BrushTip | undefined): void {
     if (!tip) return
-    const mask = this.#masks.get(tip.alpha)
+    const mask = this.#masks.get(maskKey(tip))
     if (!mask) return
     if (mask.count === 1) {
-      this.#masks.delete(tip.alpha)
+      this.#masks.delete(maskKey(tip))
       this.#bytes -= tip.width * tip.height
     } else {
       mask.count--
@@ -82,18 +86,24 @@ function readTip(value: unknown): BrushTip | undefined {
   return { width, height, alpha }
 }
 
-function readSettings(value: unknown): BrushSettings | undefined {
+function readSettings(value: unknown, table?: BrushTip[]): BrushSettings | undefined {
   if (!isRecord(value)) return
   const { opacity, flow, hardness, spacing, roundness, angle, pressure, tip: sourceTip } = value
   if (!inRange(opacity, 1, 100) || !inRange(flow, 1, 100) || !inRange(hardness, 0, 100)
     || !inRange(spacing, 1, 500) || !inRange(roundness, 1, 100) || !inRange(angle, -180, 180)
     || typeof pressure !== 'boolean') return
-  const tip = sourceTip === undefined ? undefined : readTip(sourceTip)
-  if (sourceTip !== undefined && !tip) return
+  let tip: BrushTip | undefined
+  if (sourceTip !== undefined) {
+    if (table) {
+      if (!inRange(sourceTip, 0, table.length - 1) || !Number.isInteger(sourceTip)) return
+      tip = table[sourceTip]
+    } else tip = readTip(sourceTip)
+    if (!tip) return
+  }
   return { opacity, flow, hardness, spacing, roundness, angle, pressure, ...(tip && { tip }) }
 }
 
-export function readBrush(tool: unknown, size: unknown, value: unknown, studio?: unknown): Brush | undefined {
+export function readBrush(tool: unknown, size: unknown, value: unknown, studio?: unknown, table?: BrushTip[]): Brush | undefined {
   const color = hexColor(value)
   if ((tool !== 'pen' && tool !== 'eraser') || !color) return
   if (studio === undefined) {
@@ -101,7 +111,7 @@ export function readBrush(tool: unknown, size: unknown, value: unknown, studio?:
     return { tool, size, color }
   }
   if (!inRange(size, 0.7, 2000)) return
-  const brush = readSettings(studio)
+  const brush = readSettings(studio, table)
   if (brush) return { tool, size, color, brush }
 }
 
@@ -128,8 +138,8 @@ export function writeLiveSample(samples: Float32Array, offset: number, sample: S
   samples[offset + 2] = liveUnit(sample[2], 0.5)
 }
 
-function readStroke(value: Record<string, unknown>, remainingSamples: number): PackedStroke {
-  const brush = readBrush(value.tool, value.size, value.color, value.brush)
+function readStroke(value: Record<string, unknown>, remainingSamples: number, table: BrushTip[]): PackedStroke {
+  const brush = readBrush(value.tool, value.size, value.color, value.brush, table)
   const entries = value.samples
   if (!brush || !Array.isArray(entries)) throw new TypeError('Invalid Sketchlet stroke')
   const count = entries.length
@@ -177,6 +187,20 @@ export function readDocument(value: unknown): {
     || value.height !== surface.height) {
     throw new TypeError('Invalid Sketchlet document version or dimensions')
   }
+  const table: BrushTip[] = []
+  if (value.tips !== undefined) {
+    if (value.version !== 2 || !Array.isArray(value.tips) || value.tips.length > maxOperations) {
+      throw new TypeError('Invalid Sketchlet brush tip table')
+    }
+    let bytes = 0
+    for (const entry of value.tips) {
+      const tip = readTip(entry)
+      if (!tip) throw new TypeError('Invalid Sketchlet brush tip')
+      bytes += tip.width * tip.height
+      if (bytes > maxTipBytes) throw new RangeError('Sketchlet document exceeds the brush tip data limit')
+      table.push(tip)
+    }
+  }
   const source = value.operations
   if (!Array.isArray(source)) throw new TypeError('Invalid Sketchlet operations')
   const count = source.length
@@ -197,7 +221,7 @@ export function readDocument(value: unknown): {
         if (value.version === 1 && entry.brush !== undefined) {
           throw new TypeError('Studio brushes require a Sketchlet version 2 document')
         }
-        const stroke = readStroke(entry, maxSamples - sampleCount)
+        const stroke = readStroke(entry, maxSamples - sampleCount, table)
         if (stroke.brush) brushCount++
         if (!tips.add(stroke.brush?.tip)) throw new RangeError('Sketchlet document exceeds the brush tip data limit')
         operations.push(stroke)
@@ -218,7 +242,21 @@ export function readDocument(value: unknown): {
   return { operations, sampleCount, penCount, brushCount, tips }
 }
 
-export function snapshot(operation: PackedOperation): Operation {
+export class TipTable {
+  readonly tips: BrushTip[] = []
+  readonly #indices = new Map<string, number>()
+
+  index(tip: BrushTip) {
+    const key = maskKey(tip)
+    const previous = this.#indices.get(key)
+    if (previous !== undefined) return previous
+    const index = this.tips.push({ ...tip }) - 1
+    this.#indices.set(key, index)
+    return index
+  }
+}
+
+export function snapshot(operation: PackedOperation, table: TipTable): Operation {
   if (operation.type === 'clear') return { type: 'clear' }
 
   const { tool, size, color, brush, samples, used } = operation
@@ -226,6 +264,8 @@ export function snapshot(operation: PackedOperation): Operation {
   for (let offset = 0; offset < used; offset += 3) {
     points.push([samples[offset], samples[offset + 1], samples[offset + 2]])
   }
-  const settings = brush && { ...brush, ...(brush.tip && { tip: { ...brush.tip } }) }
-  return { type: 'stroke', tool, size, color, ...(settings && { brush: settings }), samples: points }
+  const stroke = { type: 'stroke' as const, tool, size, color, samples: points }
+  if (!brush) return stroke
+  const { tip, ...settings } = brush
+  return { ...stroke, brush: tip ? { ...settings, tip: table.index(tip) } : settings }
 }

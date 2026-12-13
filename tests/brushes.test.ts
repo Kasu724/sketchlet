@@ -5,7 +5,7 @@ import { Drawing } from '../src/core/drawing.js'
 
 const center: Sample = [0.5, 0.5, 0.5]
 const pen = { tool: 'pen', size: 20, color: '#123456' } as const
-const settings: BrushSettings = {
+const settings: Omit<BrushSettings, 'tip'> = {
   opacity: 100, flow: 100, hardness: 100, spacing: 50, angle: 0, roundness: 100, pressure: true,
 }
 
@@ -13,7 +13,7 @@ function documentOf(version: 1 | 2, ...operations: Operation[]): SketchDocument 
   return { version, ...surface, operations }
 }
 
-function stroke(brush?: BrushSettings): Stroke {
+function stroke(brush?: Stroke['brush']): Stroke {
   return { type: 'stroke', ...pen, samples: [center], ...(brush && { brush }) }
 }
 
@@ -80,22 +80,20 @@ describe('studio brush documents', () => {
     expect(drawing.version).toBe(2)
     const active = drawing.getDocument()
     expect(active.version).toBe(2)
-    expect(active.operations[1]).toEqual({ ...stroke(brush), size: 0.7 })
-    const activeStroke = active.operations[1] as Stroke
-    activeStroke.brush!.tip!.alpha = 'AAA='
+    expect(active.operations[1]).toEqual({ ...stroke({ ...settings, tip: 0 }), size: 0.7 })
+    active.tips![0].alpha = 'AAA='
     tip.alpha = 'AAA='
     brush.opacity = 42
     drawing.finish()
     expect(drawing.clear()).toBe(true)
     const saved = drawing.getDocument()
     expect(saved.operations[1]).toEqual({
-      ...stroke({ ...settings, tip: { width: 2, height: 1, alpha: 'gP8=' } }), size: 0.7,
+      ...stroke({ ...settings, tip: 0 }), size: 0.7,
     })
     drawing.loadDocument(saved)
-    const source = saved.operations[1] as Stroke
-    source.brush!.tip!.width = 3
+    saved.tips![0].width = 3
     expect(drawing.undo()).toBe(true)
-    expect((drawing.getDocument().operations[1] as Stroke).brush?.tip?.width).toBe(2)
+    expect(drawing.getDocument().tips?.[0].width).toBe(2)
     expect(drawing.undo()).toBe(true)
     expect(drawing.getDocument()).toEqual(documentOf(1, stroke()))
   })
@@ -118,9 +116,11 @@ describe('studio brush documents', () => {
       { tip: { width: 257, height: 1, alpha: 'AA==' } },
     ]) {
       const brush = { ...settings, ...patch } as BrushSettings
-      invalid.push(documentOf(2, stroke(brush)))
+      if (brush.tip) invalid.push({ ...saved, tips: [brush.tip] })
+      else invalid.push(documentOf(2, stroke(brush as Stroke['brush'])))
       expect(drawing.begin({ ...pen, brush }, center)).toBe(false)
     }
+    for (const tip of [0, -1, 1.2, Infinity]) invalid.push(documentOf(2, stroke({ ...settings, tip })))
     for (const value of invalid) {
       expect(() => drawing.loadDocument(value)).toThrow(TypeError)
       expect(drawing.getDocument()).toEqual(saved)
@@ -133,12 +133,17 @@ describe('studio brush documents', () => {
       ...settings, tip: { width: 256, height: 256, alpha: btoa(String.fromCharCode(index) + suffix) },
     }))
     const drawing = withoutCanvas()
-    const operations = brushes.slice(0, -1).map(stroke)
-    drawing.loadDocument(documentOf(2, ...operations))
-    expect(() => drawing.loadDocument(documentOf(2, ...operations, stroke(brushes[64])))).toThrow(RangeError)
+    const tips = brushes.map(brush => brush.tip)
+    const operations = brushes.map((_, tip) => stroke({ ...settings, tip }))
+    drawing.loadDocument({ ...documentOf(2, ...operations.slice(0, -1)), tips: tips.slice(0, -1) })
+    expect(() => drawing.loadDocument({ ...documentOf(2, ...operations), tips })).toThrow(RangeError)
     expect(drawing.begin({ ...pen, brush: brushes[64] }, center)).toBe(false)
     expect(drawing.begin({ ...pen, brush: brushes[0] }, center)).toBe(true)
     drawing.finish()
+    const saved = drawing.getDocument()
+    expect(saved.tips).toHaveLength(64)
+    expect(saved.operations[64]).toMatchObject({ brush: { tip: 0 } })
+    drawing.loadDocument(JSON.parse(JSON.stringify(saved)))
     expect(drawing.undo()).toBe(true)
     expect(drawing.undo()).toBe(true)
     expect(drawing.begin({ ...pen, brush: brushes[64] }, center)).toBe(true)

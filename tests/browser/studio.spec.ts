@@ -148,8 +148,9 @@ test('import ABR and SUT through the file input and replay both in PNG output', 
   await expect(button(page, 'Cloud')).toHaveAttribute('aria-pressed', 'true')
   await sheet(page).click({ position: { x: 80, y: 80 } })
   const document = await snapshot(page)
+  expect(document.tips).toEqual([{ width: 2, height: 1, alpha: '/wA=' }])
   expect(document.operations).toMatchObject([
-    { size: 100, brush: { tip: { alpha: '/wA=' } } },
+    { size: 100, brush: { tip: 0 } },
     { size: 90, brush: { opacity: 50, hardness: 90 } },
   ])
   const pixels = await host(page).evaluate(async (el: SketchletCanvas, doc) => {
@@ -173,4 +174,40 @@ test('import ABR and SUT through the file input and replay both in PNG output', 
   await file.setInputFiles({ name: 'bad.abr', mimeType: 'application/octet-stream', buffer: Buffer.alloc(2) })
   await expect(host(page).locator('.presets [role=status]')).toContainText('Unsupported')
   expect(await snapshot(page)).toEqual(document)
+})
+
+test('temporary pan survives repeated drags and compact mode keeps its original gestures', async ({ page }) => {
+  const canvas = sheet(page)
+  await canvas.focus()
+  await page.keyboard.down('Space')
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.move(700, 300)
+    await page.mouse.down()
+    await page.mouse.move(730, 325)
+    await page.mouse.up()
+  }
+  await page.keyboard.up('Space')
+  expect((await snapshot(page)).operations).toEqual([])
+  await canvas.click()
+  const before = await snapshot(page)
+  expect(before.operations).toHaveLength(1)
+  await host(page).evaluate((el: SketchletCanvas) => el.removeAttribute('workspace'))
+  await canvas.focus()
+  await page.keyboard.press('h')
+  await canvas.click()
+  expect((await snapshot(page)).operations).toHaveLength(2)
+  await host(page).evaluate((el: SketchletCanvas) => el.setAttribute('workspace', 'studio'))
+  await button(page, 'Undo').click()
+  expect(await snapshot(page)).toEqual(before)
+})
+
+test('a phone can open brush properties, return to drawing and access the toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await button(page, 'Brush settings').click()
+  await expect(host(page).locator('[data-key=flow]')).toBeVisible()
+  await button(page, 'Toggle panels').click()
+  await expect(sheet(page)).toBeInViewport({ ratio: 1 })
+  await expect(button(page, 'Shortcuts')).toBeInViewport({ ratio: 1 })
+  await sheet(page).click()
+  expect((await snapshot(page)).operations).toHaveLength(1)
 })

@@ -24,7 +24,7 @@ input[type=number] { width:61px }
 .stage { flex:1; display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0 }
 .bar, footer, .rail { display:flex; align-items:center; gap:2px; background:#393b40 }
 .bar { padding:4px 8px; border-bottom:1px solid var(--line); overflow:auto; scrollbar-width:none }
-.bar button { padding:0 6px; height:29px; white-space:nowrap }
+.bar button { flex:none; padding:0 6px; height:29px; white-space:nowrap }
 .bar svg { width:17px; height:17px }
 .bar .space { flex:1 }
 .bar .angle, [data-id=percent] { font-variant-numeric:tabular-nums; text-align:center; min-width:38px }
@@ -45,7 +45,9 @@ canvas:focus-visible { outline-offset:2px }
 .dock:empty, [data-panels=hide] .dock, [data-panels=hide] .floating { display:none }
 .dock.right { border-left:1px solid var(--line) }
 .panel { background:var(--surface); border-bottom:2px solid var(--line); overflow:hidden }
-.floating { position:absolute; z-index:5; max-height:95%; overflow:auto; border:1px solid #1a1b1d; border-radius:4px; box-shadow:0 6px 24px #0005 }
+.floating { position:absolute; z-index:5;
+  left:min(var(--x), 100% - min(var(--side), 100cqw - 50px)); top:min(var(--y), 100% - 90px);
+  max-height:min(95%, 100% - min(var(--y), 100% - 90px)); margin:0; overflow:auto; border:1px solid #1a1b1d; border-radius:4px; box-shadow:0 6px 24px #0005 }
 .drop { position:absolute; z-index:10; pointer-events:none; background:#749ae34d; border:2px solid #a9caff; display:grid; place-items:center; color:white; text-shadow:1px 1px 3px black; font-weight:600 }
 .panel header { display:flex; background:#323439; align-items:stretch; justify-content:space-between; position:sticky; top:0; z-index:2 }
 [role=tablist] { min-width:0; display:flex }
@@ -76,7 +78,7 @@ input[type=color]::-webkit-color-swatch { border:none }
 .list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:clamp(82px, 15cqh, 174px); overflow:auto }
 .list button { height:clamp(32px, 5cqh, 48px); display:block; border-radius:0; border-right-color:#292a2e; border-bottom-color:#292a2e;
   font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:1px 5px }
-.list svg { display:block; width:100%; height:55%; color:white }
+.list img { display:block; width:100%; height:55%; object-fit:fill; pointer-events:none }
 .imports { color:#c8cbd2; padding:2px 8px; font-size:11px }
 .imports button { color:#dfeaff; padding:0 5px }
 [role=status]:not(:empty) { padding:5px 10px; background:#34373e; overflow-wrap:anywhere }
@@ -85,7 +87,8 @@ input[type=color]::-webkit-color-swatch { border:none }
 .size-grid { display:grid; grid-template-columns:repeat(8, minmax(0,1fr)); gap:1px; background:#303136 }
 .size-grid button { height:clamp(31px, 4.6cqh, 46px); background:#43454b; border-radius:0; display:flex; flex-direction:column; align-items:center; justify-content:end; overflow:hidden }
 .size-grid button:hover { background:#585c63 }
-.size-grid i { display:block; aspect-ratio:1; max-width:92%; border-radius:100%; background:#fff; margin:auto; flex:none }
+.size-grid button[aria-pressed=true] { background:#60779b; border-color:#aacaff }
+.size-grid i { display:block; aspect-ratio:1; max-width:min(92%, clamp(14px, 4.6cqh - 17px, 29px)); border-radius:100%; background:#fff; margin:auto; flex:none }
 .size-grid span { font-size:10.5px; line-height:13px; text-shadow:0 1px 2px #222 }
 .properties { padding:8px 10px }
 .properties strong { display:block; margin-bottom:4px; overflow-wrap:anywhere }
@@ -100,12 +103,13 @@ dialog p { color:#ccd1dc; line-height:1.55 }
 dialog button { float:right; font-size:20px; width:26px }
 dl { display:grid; grid-template-columns:1fr auto; gap:7px 15px }
 dd { text-align:right; margin:0; color:#bbd6ff }
-@container (width < 720px) {
+@container (max-width:719px) {
   .workspace:not([data-panels=show]) :is(.dock,.floating) { display:none }
   .dock { position:absolute; top:0; bottom:0; left:44px; z-index:4; box-shadow:4px 2px 14px #0004 }
   .dock.right { left:auto; right:0 }
-  .bar { padding-inline:2px }
-  .bar button { padding:0 3px }
+  .bar { padding-inline:2px; flex-wrap:wrap; justify-content:center }
+  .bar button { padding:0 4px }
+  [data-id=help] { margin:0 4px }
   .bar hr { margin:0 1px }
   footer span:last-child { display:none }
 }

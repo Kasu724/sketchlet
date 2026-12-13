@@ -1,4 +1,5 @@
 import type { BrushPreset, BrushSettings, SketchletCanvas } from '../contract.js'
+import { Renderer } from '../core/render.js'
 import { readAbr } from '../brushes/abr.js'
 import { readSut } from '../brushes/sut.js'
 
@@ -11,6 +12,35 @@ const fields = [
 function preset(name: string, size: number, settings: Partial<BrushSettings> = {}): BrushPreset {
   return { name, size, opacity: 100, flow: 100, hardness: 100, spacing: 10, roundness: 100,
     angle: 0, pressure: true, ...settings }
+}
+
+// Draw a small sample with the same engine used for the artwork, independent
+// of the current ink color. Crop the center strip for the preset button.
+function preview(brush: BrushPreset) {
+  const sheet = document.createElement('canvas')
+  sheet.width = 240
+  sheet.height = 180
+  const strip = document.createElement('canvas')
+  strip.width = 240
+  strip.height = 44
+  const context = sheet.getContext('2d')
+  const crop = strip.getContext('2d')
+  const image = new Image()
+  image.alt = ''
+  if (!context || !crop) return image
+  const samples = new Float32Array(81 * 3)
+  for (let i = 0; i <= 80; i++) {
+    const t = i / 80
+    samples.set([.06 + .88 * t, .5 - .055 * Math.sin(2 * Math.PI * t), Math.sin(t * Math.PI)], i * 3)
+  }
+  new Renderer(context).replay([{
+    type: 'stroke', tool: 'pen', brush, size: Math.min(98, Math.sqrt(brush.size) * 17),
+    color: '#ffffff', samples, used: samples.length, pressureSensitive: brush.pressure,
+  }])
+  crop.drawImage(sheet, 0, -68)
+  image.src = strip.toDataURL()
+  sheet.width = strip.width = 0
+  return image
 }
 
 export function brushPanels(host: SketchletCanvas) {
@@ -57,15 +87,19 @@ export function brushPanels(host: SketchletCanvas) {
   }
   const factor = Math.log(2000 / .7)
   slider.oninput = () => setSize(Math.round(7 * Math.exp(slider.valueAsNumber / 1000 * factor)) / 10)
-  value.onchange = () => setSize(Number.isFinite(value.valueAsNumber) ? value.valueAsNumber : current().size)
+  value.onchange = () => {
+    setSize(Number.isFinite(value.valueAsNumber) ? value.valueAsNumber : current().size)
+    updatePreview()
+  }
+  slider.onchange = updatePreview
   value.onkeydown = event => { if (event.key === 'Enter') value.blur() }
-  for (const button of grid) button.onclick = () => setSize(Number(button.dataset.size))
+  for (const button of grid) button.onclick = () => { setSize(Number(button.dataset.size)); updatePreview() }
 
   function choose(item: BrushPreset) {
     const size = item.size
     chosen[host.tool] = item
-    const tool = host.tool
-    host.tool = tool
+    // Return from a temporary navigation tool to the selected brush.
+    host.tool = presets.pen.includes(item) ? 'pen' : 'eraser'
     setSize(size)
   }
 
@@ -77,34 +111,28 @@ export function brushPanels(host: SketchletCanvas) {
       if (!original.has(item)) original.set(item, { ...item })
       const button = document.createElement('button')
       button.title = item.name
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-      path.setAttribute('viewBox', '0 0 110 20')
-      path.setAttribute('aria-hidden', 'true')
-      const wave = document.createElementNS(path.namespaceURI, 'path')
-      wave.setAttribute('d', item.pressure ? 'M3 17 Q33 -7 61 7 T107 3 Q90 27 57 14 T3 17' : 'M4 15 Q32 0 54 10 T106 5')
-      wave.setAttribute('stroke', 'currentColor')
-      wave.setAttribute('stroke-width', String(Math.min(item.pressure ? 5 : 10, item.size / 3)))
-      wave.setAttribute('fill', item.pressure ? 'currentColor' : 'none')
-      wave.setAttribute('stroke-linecap', 'round')
-      path.style.filter = 'blur(' + (100 - item.hardness) / 40 + 'px)'
-      path.style.opacity = String(.38 + .62 * item.opacity / 100)
-      path.append(wave)
-      button.append(path, item.name)
+      button.append(preview(item), item.name)
       button.onclick = () => choose(item)
       list.append(button)
     }
   }
+  function updatePreview() {
+    const index = presets[host.tool].indexOf(current())
+    list.children[index].firstElementChild?.replaceWith(preview(current()))
+  }
   for (const [i, [key]] of fields.entries()) {
+    sliders[i].onchange = updatePreview
     sliders[i].oninput = () => {
       current()[key] = sliders[i].valueAsNumber
       sync()
     }
   }
-  pressure.onchange = () => { current().pressure = pressure.checked }
+  pressure.onchange = () => { current().pressure = pressure.checked; updatePreview() }
   settings.querySelector('button')!.onclick = () => {
     const brush = current()
     Object.assign(brush, original.get(brush))
     setSize(brush.size)
+    updatePreview()
   }
 
   importButton.onclick = () => file.click()
@@ -124,7 +152,7 @@ export function brushPanels(host: SketchletCanvas) {
       const items = await parse(new Uint8Array(await source.arrayBuffer()), source.name.slice(0, -4))
       if (!items.length) throw new Error('No compatible brushes found.')
       if (items.length + presets.pen.length > 70) throw new Error('This workspace holds up to 64 imported brushes.')
-      if (host.disabled || !host.isConnected) { status.textContent = 'Import cancelled.'; return }
+      if (host.disabled || !content.isConnected) { status.textContent = 'Import cancelled.'; return }
       presets.pen.unshift(...items)
       visible = undefined
       host.tool = 'pen'

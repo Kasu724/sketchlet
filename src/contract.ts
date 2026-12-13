@@ -33,7 +33,8 @@ export interface BrushPreset extends BrushSettings {
   size: number
 }
 export interface Stroke {
-  brush?: BrushSettings
+  /** A tip index references the document’s shared alpha masks. */
+  brush?: Omit<BrushSettings, 'tip'> & { tip?: number }
   type: 'stroke'
   tool: Tool
   size: number
@@ -46,6 +47,7 @@ export interface SketchDocument {
   width: 1200
   height: 900
   operations: Operation[]
+  tips?: BrushTip[]
 }
 export interface ExportOptions {
   width?: number

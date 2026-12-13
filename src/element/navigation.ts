@@ -28,7 +28,7 @@ export class Navigation {
   ) {
     canvas.addEventListener('keydown', event => this.#key(event))
     canvas.addEventListener('keyup', event => {
-      if (event.code === 'Space') this.#temporary(false)
+      if (event.code === 'Space' && this.#space) this.#temporary(false)
     })
     canvas.addEventListener('blur', () => this.#temporary(false))
     canvas.addEventListener('pointerdown', event => this.#down(event), true)
@@ -45,7 +45,7 @@ export class Navigation {
     })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       canvas.addEventListener(type, event => {
-        if (this.#drag?.id === event.pointerId) this.cancel()
+        if (this.#drag?.id === event.pointerId) this.#endDrag()
       })
     }
   }
@@ -53,10 +53,15 @@ export class Navigation {
   get mode(): Mode { return this.#space ? 'hand' : this.auxiliary ?? this.host.tool }
 
   cancel() {
+    this.#space = false
+    this.#endDrag()
+  }
+
+  #endDrag() {
     const id = this.#drag?.id
     this.#drag = undefined
     if (id !== undefined && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
-    this.#temporary(false)
+    this.cursor()
   }
 
   #temporary(space: boolean) {
@@ -139,7 +144,7 @@ export class Navigation {
   }
 
   #down(event: PointerEvent) {
-    if (!event.isPrimary || this.host.disabled || event.button > 1) return
+    if (this.host.getAttribute('workspace') !== 'studio' || !event.isPrimary || this.host.disabled || event.button > 1) return
     const mode = event.button === 1 ? 'hand' : event.altKey ? 'picker' : this.mode
     if (mode === 'pen' || mode === 'eraser') return
     event.preventDefault()
@@ -160,13 +165,13 @@ export class Navigation {
       const rotate = mode === 'rotate'
       this.#drag = { id: event.pointerId, rotate, angle: this.angle,
         x: event.clientX - (rotate ? 0 : this.x), y: event.clientY - this.y }
-      this.canvas.setPointerCapture(event.pointerId)
+      try { this.canvas.setPointerCapture(event.pointerId) } catch { this.#endDrag() }
       this.cursor()
     }
   }
 
   #key(event: KeyboardEvent) {
-    if (this.host.disabled || event.defaultPrevented || event.isComposing || event.altKey) return
+    if (this.host.getAttribute('workspace') !== 'studio' || this.host.disabled || event.defaultPrevented || event.isComposing || event.altKey) return
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
     if (command) {
@@ -184,10 +189,8 @@ export class Navigation {
     else if (key === '[' || key === ']') {
       const name = this.host.tool === 'pen' ? 'penSize' : 'eraserSize'
       const size = this.host[name]
-      const studio = this.host.getAttribute('workspace') === 'studio'
-      const min = studio ? .7 : name === 'penSize' ? 1 : 4
-      const max = studio ? 2000 : name === 'penSize' ? 48 : 120
-      this.host[name] = Math.min(max, Math.max(min, size + (key === ']' ? 1 : -1) * Math.ceil(size / 10)))
+      const step = size < 3 ? .1 : Math.ceil(size / 10)
+      this.host[name] = Math.min(2000, Math.max(.7, Math.round((size + (key === ']' ? step : -step)) * 10) / 10))
     } else return
     event.preventDefault()
   }

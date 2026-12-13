@@ -1,7 +1,7 @@
 import { maxOperations, maxSamples, surface } from '../contract.js'
 import type { ExportOptions, Sample, SketchDocument } from '../contract.js'
 import { readExportOptions, renderPng } from './export.js'
-import { readBrush, readDocument, snapshot, supportsPressure, TipBudget, variesPressure, writeLiveSample } from './model.js'
+import { readBrush, readDocument, snapshot, supportsPressure, TipBudget, TipTable, variesPressure, writeLiveSample } from './model.js'
 import type { Brush, PackedOperation, PackedStroke } from './model.js'
 import { Renderer, resizeCanvas } from './render.js'
 
@@ -138,9 +138,10 @@ export class Drawing {
   }
 
   getDocument(): SketchDocument {
-    const operations = this.#operations.map(snapshot)
-    if (this.#active) operations.push(snapshot(this.#active))
-    return { version: this.version, ...surface, operations }
+    const table = new TipTable()
+    const operations = this.#operations.map(operation => snapshot(operation, table))
+    if (this.#active) operations.push(snapshot(this.#active, table))
+    return { version: this.version, ...surface, operations, ...(table.tips.length && { tips: table.tips }) }
   }
 
   loadDocument(value: unknown): void {

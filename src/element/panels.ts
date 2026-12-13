@@ -23,8 +23,8 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     const frame = group.frame
     root.append(frame)
     frame.classList.add('floating')
-    frame.style.left = Math.max(0, Math.min(x, root.clientWidth - frame.offsetWidth)) + 'px'
-    frame.style.top = Math.max(0, Math.min(y, root.clientHeight - frame.offsetHeight)) + 'px'
+    frame.style.setProperty('--x', Math.max(0, Math.min(x, root.clientWidth - frame.offsetWidth)) + 'px')
+    frame.style.setProperty('--y', Math.max(0, Math.min(y, root.clientHeight - frame.offsetHeight)) + 'px')
   }
 
   function move(group: Group, panel: Panel, target: Drop) {
@@ -56,7 +56,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     group.panels.forEach((panel, index) => {
       const tab = document.createElement('button')
       tab.type = 'button'
-      tab.role = 'tab'
+      tab.setAttribute('role', 'tab')
       tab.textContent = panel.label
       tab.title = 'Drag ' + panel.label + ' to float, dock or group'
       tab.addEventListener('click', () => activate(group, panel))
@@ -136,7 +136,8 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       show(new DOMRect(side === 'left' ? area.left : area.right - width, area.top, width, area.height), 'Dock ' + side)
       return { side }
     }
-    const hit = (root.getRootNode() as ShadowRoot).elementFromPoint(x, y)?.closest('.panel')
+    const hit = (root.getRootNode() as ShadowRoot).elementsFromPoint(x, y)
+      .map(item => item.closest('.panel')).find(frame => frame && frame !== source.frame)
     for (const group of groups) {
       if (group.frame !== hit || group === source) continue
       const rect = group.frame.getBoundingClientRect()

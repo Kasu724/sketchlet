@@ -254,7 +254,10 @@ export class Renderer {
     context.globalCompositeOperation = mode
     context.fillStyle = stroke.color
     const { brush } = stroke
-    if (!brush) {
+    // A solid round brush has a continuous outline even when the browser
+    // sends only two widely separated samples for a fast pen movement.
+    if (!brush || (!brush.tip && brush.opacity === 100 && brush.flow === 100 &&
+      brush.hardness === 100 && brush.roundness === 100 && brush.spacing <= 10)) {
       context.globalAlpha = 1
       paintSample(context, stroke, 0)
       return

@@ -94,11 +94,18 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   function focus() { canvas.focus({ preventScroll: true }) }
   function toggle(show?: boolean) {
     const narrow = workspace.clientWidth < 720
-    if (show ?? !get('.left').getClientRects().length) workspace.dataset.panels = 'show'
+    if (show ?? !get('.panel').getClientRects().length) workspace.dataset.panels = 'show'
     else workspace.dataset.panels = 'hide'
     if (narrow && !show && workspace.dataset.panels === 'hide') focus()
   }
   control('panels').onclick = () => toggle()
+  const shortcut = (event: KeyboardEvent) => {
+    if (event.target === canvas && !host.disabled && event.key === '?' && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault()
+      dialog.showModal()
+    }
+  }
+  workspace.addEventListener('keydown', shortcut)
   control('layout').onclick = () => { windows.reset(); delete workspace.dataset.panels }
   for (const [key, panel] of [['color', colors], ['size', brushes.size], ['settings', brushes.properties]] as const) {
     control(key).onclick = () => { toggle(true); windows.reveal(panel) }
@@ -126,13 +133,13 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     control('percent').textContent = Math.round(nav.zoom * 100) + '%'
     get('.angle').textContent = nav.angle + '°'
     control('mirror').setAttribute('aria-pressed', String(nav.mirror))
-    get('.active').textContent = (nav.auxiliary ? control(nav.auxiliary).ariaLabel : brushes.current().name)
+    get('.active').textContent = (nav.auxiliary ? control(nav.auxiliary).getAttribute('aria-label') : brushes.current().name)
       + '   /   ' + brushes.current().size + ' px   /   ' + host.color.toUpperCase()
   }
   workspace.addEventListener('keydown', event => {
     if (host.disabled || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
       !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' ||
-      event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return
+      event.target !== canvas) return
     if (host.undo()) event.preventDefault()
   })
 
