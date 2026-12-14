@@ -74,6 +74,13 @@ export function createElementClass(): CustomElementConstructor {
             if (this.disabled || !this.#drawing.figure(...args)) return false
             this.#changed('stroke')
             return true
+          }, {
+            pixels: () => this.#drawing.pixels(),
+            apply: (...args) => {
+              if (this.disabled || !this.#drawing.area(...args)) return false
+              this.#changed('stroke')
+              return true
+            },
           })
         } else {
           this.#studio = undefined

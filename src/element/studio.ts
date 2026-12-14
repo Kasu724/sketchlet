@@ -2,6 +2,7 @@ import type { SketchletCanvas } from '../contract.js'
 import type { Drawing } from '../core/drawing.js'
 import type { Navigation, Action, Mode } from './navigation.js'
 import { colorPanel } from './color.js'
+import { fillTools, fillStyles, type FillActions } from './fill.js'
 import { figureTools, figureStyles, type CommitFigure } from './figures.js'
 import { toolRail, railStyles } from './rail.js'
 import { brushPanels, presetStyles } from './brushes.js'
@@ -22,6 +23,7 @@ const paths = {
   vertical: 'M2 12h20M5 8h14V2zM5 16h14v6z',
   resetZoom: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7.5 7.5h9v9h-9z',
   resetRotation: 'M6 5a9 9 0 1 0 12 0M12 2v4M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
+  fill: 'm3 12 9-9 8 8-9 9zM4 12h15M5 2l8 8M20 15q-5 7 0 7t0-7',
   figure: 'M3 8V4h14v10h-4M3 8v6h4M6 21 21 6M14 18a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
   panels: 'M3 4h18v16H3zM10 4v16M3 11h7',
   settings: 'M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4',
@@ -35,8 +37,8 @@ function button(key: keyof typeof paths, text: string, shortcut = '') {
   return `<button data-id="${key}" aria-label="${text}" title="${text} ${shortcut}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg></button>`
 }
 
-export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanvasElement, nav: Navigation, commit: CommitFigure) {
-  root.innerHTML = `<style>${studioStyles}${panelStyles}${railStyles}${presetStyles}${figureStyles}</style>
+export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanvasElement, nav: Navigation, commit: CommitFigure, area: FillActions) {
+  root.innerHTML = `<style>${studioStyles}${panelStyles}${railStyles}${presetStyles}${figureStyles}${fillStyles}</style>
   <div class="studio">
     <div class="workspace">
       <aside class="dock left"></aside>
@@ -46,7 +48,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
         ${button('zoom', 'Zoom', '(Z) · Drag left or right')}${button('hand', 'Pan', '(H)')}${button('rotate', 'Rotate', '(R)')}
         <hr>
         ${button('pen', 'Pen', '(B)')}${button('eraser', 'Eraser', '(E)')}${button('picker', 'Eyedropper', '(I)')}
-        ${button('figure', 'Line and shape', '(U)')}
+        ${button('fill', 'Fill', '(G)')}${button('figure', 'Line and shape', '(U)')}
         <hr>
         ${button('settings', 'Brush settings')}${button('size', 'Brush size')}
         <button data-id="color" aria-label="Color wheel" title="Color wheel"><i></i></button>
@@ -69,7 +71,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     <dialog><button data-id="close" aria-label="Close">×</button><strong>Canvas shortcuts</strong>
       <p>Click the canvas first. Use ⌘ on Mac.</p>
       <dl><dt>Pen · Eraser · Eyedropper</dt><dd>B · E · I</dd>
-      <dt>Line and shape</dt><dd>U</dd>
+      <dt>Fill · Line and shape</dt><dd>G · U</dd>
       <dt>Pan · Zoom · Rotate</dt><dd>H · Z · R</dd>
       <dt>Temporary pan</dt><dd>Hold Space</dd>
       <dt>Sample color</dt><dd>Alt + click</dd>
@@ -93,13 +95,14 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   const brushes = brushPanels(host)
   const rail = toolRail(get('.rail'))
   const figures = figureTools(host, nav, canvas, viewport, commit, dismiss)
+  const fills = fillTools(host, nav, canvas, viewport, area, dismiss)
   const subtools = { label: brushes.brushes.label, content: document.createElement('div') }
-  subtools.content.append(brushes.brushes.content, figures.content)
+  subtools.content.append(brushes.brushes.content, figures.content, fills.content)
   const properties = { label: brushes.properties.label, content: document.createElement('div') }
-  properties.content.append(brushes.properties.content, figures.properties)
+  properties.content.append(brushes.properties.content, figures.properties, fills.properties)
   const windows = panels(workspace, [[colors], [subtools, properties], [brushes.size]])
   enhanceSliders(workspace)
-  const modes: Mode[] = ['zoom', 'hand', 'rotate', 'pen', 'eraser', 'picker', 'figure']
+  const modes: Mode[] = ['zoom', 'hand', 'rotate', 'pen', 'eraser', 'picker', 'figure', 'fill']
   const actions: Action[] = ['in', 'out', 'left', 'right', 'resetZoom', 'resetRotation', 'mirror', 'vertical']
   const notice = get('.notice')
   const dialog = root.querySelector('dialog')!
@@ -133,7 +136,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     control(mode).onclick = () => {
       nav.select(mode)
       if (mode === 'pen' || mode === 'eraser') windows.reveal(subtools)
-      if (mode === 'figure') { toggle(true); windows.reveal(subtools) }
+      if (mode === 'figure' || mode === 'fill') { toggle(true); windows.reveal(subtools) }
       else dismiss()
       focus()
     }
@@ -143,7 +146,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   control('clear').onclick = () => { host.clear(); focus() }
 
   nav.swap = colors.swap
-  let showingFigures = false
+  let shown: 'fill' | 'figure' | undefined
   nav.update = () => {
     for (const mode of modes) control(mode).setAttribute('aria-pressed', String(nav.mode === mode))
     control('percent').textContent = Math.round(nav.zoom * 100) + '%'
@@ -151,16 +154,19 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     control('mirror').setAttribute('aria-pressed', String(nav.mirror))
     control('vertical').setAttribute('aria-pressed', String(nav.vertical))
     const figure = nav.auxiliary === 'figure'
+    const fill = nav.auxiliary === 'fill'
     figures.sync(figure)
-    if (showingFigures !== figure) {
-      showingFigures = figure
-      brushes.brushes.content.hidden = brushes.properties.content.hidden = figure
-      if (figure) {
+    fills.sync(fill)
+    const next = figure ? 'figure' : fill ? 'fill' : undefined
+    if (shown !== next) {
+      shown = next
+      brushes.brushes.content.hidden = brushes.properties.content.hidden = !!next
+      if (next) {
         brushes.cancel()
         windows.reveal(subtools)
       }
     }
-    get('.active').textContent = (figure ? figures.name : nav.auxiliary ? control(nav.auxiliary).getAttribute('aria-label') : brushes.current().name)
+    get('.active').textContent = fill ? fills.name + '   /   ' + host.color.toUpperCase() : (figure ? figures.name : nav.auxiliary ? control(nav.auxiliary).getAttribute('aria-label') : brushes.current().name)
       + '   /   ' + brushes.current().size + ' px   /   ' + host.color.toUpperCase()
   }
   workspace.addEventListener('keydown', event => {
@@ -173,6 +179,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   function cancel() {
     windows.cancel()
     figures.cancel()
+    fills.cancel()
     rail.cancel()
     brushes.cancel()
   }
