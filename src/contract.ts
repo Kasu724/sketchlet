@@ -43,9 +43,16 @@ export interface Stroke {
   color: string
   samples: Sample[]
 }
-export type Operation = Stroke | { type: 'clear' }
+export interface AreaFill {
+  type: 'fill'
+  color: string
+  opacity: number
+  /** Ordered [pixel index, horizontal length, coverage] triples at 1200 × 900. */
+  runs: number[]
+}
+export type Operation = Stroke | AreaFill | { type: 'clear' }
 export interface SketchDocument {
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
   width: 1200
   height: 900
   operations: Operation[]
@@ -57,7 +64,7 @@ export interface ExportOptions {
   background?: 'transparent' | string
 }
 export interface ChangeDetail {
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
   empty: boolean
   reason: 'stroke' | 'clear' | 'undo' | 'load'
 }

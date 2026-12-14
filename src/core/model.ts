@@ -1,5 +1,5 @@
 import { maxOperations, maxSamples, sizes, surface } from '../contract.js'
-import type { BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
+import type { AreaFill, BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
 
 const maxTipBytes = 4 * 1024 * 1024
 const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -56,7 +56,8 @@ export interface PackedStroke extends Brush {
   pressureSensitive: boolean
 }
 
-export type PackedOperation = PackedStroke | { type: 'clear' }
+export type PackedFill = Omit<AreaFill, 'runs'> & { runs: Uint32Array }
+export type PackedOperation = PackedStroke | PackedFill | { type: 'clear' }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -177,15 +178,38 @@ function readStroke(value: Record<string, unknown>, remainingSamples: number, ta
   }
 }
 
+function readArea(entry: Record<string, unknown>, remaining: number): PackedFill {
+  const { runs, opacity } = entry
+  const color = hexColor(entry.color)
+  if (!color || !inRange(opacity, 1, 100) || !Array.isArray(runs) || !runs.length || runs.length % 3) {
+    throw new TypeError('Invalid Sketchlet area fill')
+  }
+  if (runs.length / 3 > remaining) throw new RangeError('Sketchlet document exceeds the sample limit')
+  const packed = new Uint32Array(runs.length)
+  let next = 0
+  for (let i = 0; i < runs.length; i += 3) {
+    const start = runs[i], length = runs[i + 1], alpha = runs[i + 2]
+    if (!Number.isInteger(start) || start < next || start >= surface.width * surface.height ||
+      !Number.isInteger(length) || length < 1 || start % surface.width + length > surface.width ||
+      !Number.isInteger(alpha) || alpha < 1 || alpha > 255) throw new TypeError('Invalid Sketchlet fill span')
+    packed[i] = start
+    packed[i + 1] = length
+    packed[i + 2] = alpha
+    next = start + length
+  }
+  return { type: 'fill', color, opacity, runs: packed }
+}
+
 export function readDocument(value: unknown): {
   operations: PackedOperation[]
   sampleCount: number
   penCount: number
   brushCount: number
   fillCount: number
+  areaCount: number
   tips: TipBudget
 } {
-  if (!isRecord(value) || (value.version !== 1 && value.version !== 2 && value.version !== 3) || value.width !== surface.width
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4) || value.width !== surface.width
     || value.height !== surface.height) {
     throw new TypeError('Invalid Sketchlet document version or dimensions')
   }
@@ -215,6 +239,7 @@ export function readDocument(value: unknown): {
   let penCount = 0
   let brushCount = 0
   let fillCount = 0
+  let areaCount = 0
   const tips = new TipBudget()
   for (let index = 0; index < count; index++) {
     const entry: unknown = source[index]
@@ -226,7 +251,7 @@ export function readDocument(value: unknown): {
         }
         const stroke = readStroke(entry, maxSamples - sampleCount, table)
         if (entry.fill !== undefined) {
-          if (value.version !== 3 || entry.fill !== true || stroke.tool !== 'pen' || stroke.used < 9
+          if (value.version < 3 || entry.fill !== true || stroke.tool !== 'pen' || stroke.used < 9
             || !stroke.brush || stroke.brush.tip) throw new TypeError('Invalid Sketchlet filled path')
           stroke.fill = true
           fillCount++
@@ -236,6 +261,15 @@ export function readDocument(value: unknown): {
         operations.push(stroke)
         sampleCount += stroke.used / 3
         if (stroke.tool === 'pen') penCount++
+        break
+      }
+      case 'fill': {
+        if (value.version !== 4) throw new TypeError('Area fill requires a Sketchlet version 4 document')
+        const area = readArea(entry, maxSamples - sampleCount)
+        operations.push(area)
+        sampleCount += area.runs.length / 3
+        areaCount++
+        penCount++
         break
       }
       case 'clear':
@@ -249,7 +283,8 @@ export function readDocument(value: unknown): {
 
   if (value.version === 2 && brushCount === 0) throw new TypeError('Sketchlet version 2 requires a studio brush stroke')
   if (value.version === 3 && !fillCount) throw new TypeError('Sketchlet version 3 requires a filled path')
-  return { operations, sampleCount, penCount, brushCount, fillCount, tips }
+  if (value.version === 4 && !areaCount) throw new TypeError('Sketchlet version 4 requires an area fill')
+  return { operations, sampleCount, penCount, brushCount, fillCount, areaCount, tips }
 }
 
 export class TipTable {
@@ -269,6 +304,7 @@ export class TipTable {
 export function snapshot(operation: PackedOperation, table: TipTable): Operation {
   if (operation.type === 'clear') return { type: 'clear' }
 
+  if (operation.type === 'fill') return { ...operation, runs: Array.from(operation.runs) }
   const { tool, size, color, brush, samples, used } = operation
   const points: Sample[] = []
   for (let offset = 0; offset < used; offset += 3) {

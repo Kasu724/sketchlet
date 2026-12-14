@@ -1,6 +1,6 @@
 import { surface } from '../contract.js'
 import type { BrushSettings, BrushTip } from '../contract.js'
-import type { PackedOperation, PackedStroke } from './model.js'
+import type { PackedFill, PackedOperation, PackedStroke } from './model.js'
 
 export function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
   // Shrink before expanding so the intermediate backing store stays within budget.
@@ -343,6 +343,29 @@ export class Renderer {
     else paintSample(this.context, stroke, offset)
   }
 
+  area({ color, opacity, runs }: PackedFill): void {
+    // Assemble coverage before scaling so adjacent rows never leave seams.
+    const layer = this.#newContext()
+    if (!layer) throw new Error('Could not create a fill surface')
+    const width = surface.width
+    const top = Math.floor(runs[0] / width)
+    const height = Math.floor(runs[runs.length - 3] / width) - top + 1
+    resizeCanvas(layer.canvas, width, height)
+    layer.clearRect(0, 0, width, height)
+    layer.fillStyle = color
+    for (let i = 0; i < runs.length; i += 3) {
+      layer.globalAlpha = runs[i + 2] / 255
+      layer.fillRect(runs[i] % width, Math.floor(runs[i] / width) - top, runs[i + 1], 1)
+    }
+    const { context } = this
+    context.save()
+    context.globalCompositeOperation = 'source-over'
+    context.globalAlpha = opacity / 100
+    context.drawImage(layer.canvas, 0, top)
+    context.restore()
+    resizeCanvas(layer.canvas, 0, 0)
+  }
+
   complete(stroke: PackedStroke): void {
     this.#stroke(stroke)
     this.finish()
@@ -385,6 +408,7 @@ export class Renderer {
     for (let index = start; index < operations.length; index++) {
       const operation = operations[index]
       if (operation.type === 'stroke') this.#stroke(operation)
+      else if (operation.type === 'fill') this.area(operation)
     }
     if (active) this.#stroke(active, continueActive)
     if (!active || !continueActive) this.finish()

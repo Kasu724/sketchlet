@@ -1,8 +1,8 @@
 import { maxOperations, maxSamples, surface } from '../contract.js'
 import type { ExportOptions, Sample, SketchDocument } from '../contract.js'
 import { readExportOptions, renderPng } from './export.js'
-import { readBrush, readDocument, snapshot, supportsPressure, TipBudget, TipTable, variesPressure, writeLiveSample } from './model.js'
-import type { Brush, PackedOperation, PackedStroke } from './model.js'
+import { hexColor, readBrush, readDocument, snapshot, supportsPressure, TipBudget, TipTable, variesPressure, writeLiveSample } from './model.js'
+import type { Brush, PackedFill, PackedOperation, PackedStroke } from './model.js'
 import { Renderer, resizeCanvas } from './render.js'
 
 export class Drawing {
@@ -12,6 +12,7 @@ export class Drawing {
   #penCount = 0
   #brushCount = 0
   #fillCount = 0
+  #areaCount = 0
   #tips = new TipBudget()
   #active?: PackedStroke
   #minPressure = 0
@@ -27,6 +28,7 @@ export class Drawing {
   }
 
   get version(): SketchDocument['version'] {
+    if (this.#areaCount) return 4
     if (this.#fillCount) return 3
     return this.#brushCount || this.#active?.brush ? 2 : 1
   }
@@ -88,6 +90,43 @@ export class Drawing {
     return true
   }
 
+  // Always sample the same intrinsic grid, independent of the viewport and DPR.
+  pixels(): Uint8ClampedArray {
+    const sheet = this.canvas.ownerDocument.createElement('canvas')
+    const { width, height } = surface
+    try {
+      resizeCanvas(sheet, width, height)
+      const context = sheet.getContext('2d', { willReadFrequently: true })
+      if (!context) throw new Error('Could not read the drawing for fill')
+      new Renderer(context).replay(this.#operations)
+      return context.getImageData(0, 0, width, height).data
+    } finally {
+      resizeCanvas(sheet, 0, 0)
+    }
+  }
+
+  area(mask: Uint8Array, color: string, opacity: number): boolean {
+    if (this.#active || this.full || !hexColor(color) || !(opacity >= 1 && opacity <= 100)
+      || mask.length !== surface.width * surface.height) return false
+    const runs: number[] = []
+    const limit = (maxSamples - this.#sampleCount) * 3
+    for (let i = 0; i < mask.length;) {
+      const start = i, alpha = mask[i++]
+      if (!alpha) continue
+      if (runs.length >= limit) return false
+      while (i % surface.width && mask[i] === alpha) i++
+      runs.push(start, i - start, alpha)
+    }
+    if (!runs.length) return false
+    const area: PackedFill = { type: 'fill', color, opacity, runs: new Uint32Array(runs) }
+    this.#renderer?.area(area)
+    this.#operations.push(area)
+    this.#sampleCount += runs.length / 3
+    this.#penCount++
+    this.#areaCount++
+    return true
+  }
+
   append(sample: Sample): void {
     const stroke = this.#active
     if (!stroke) return
@@ -136,7 +175,11 @@ export class Drawing {
     const removed = this.#operations.pop()
     if (!removed) return false
 
-    if (removed.type === 'stroke') {
+    if (removed.type === 'fill') {
+      this.#sampleCount -= removed.runs.length / 3
+      this.#penCount--
+      this.#areaCount--
+    } else if (removed.type === 'stroke') {
       this.#sampleCount -= removed.used / 3
       if (removed.tool === 'pen') this.#penCount--
       if (removed.brush) this.#brushCount--
@@ -146,7 +189,7 @@ export class Drawing {
       for (let index = this.#operations.length - 1; index >= 0; index--) {
         const operation = this.#operations[index]
         if (operation.type === 'clear') break
-        if (operation.tool === 'pen') this.#penCount++
+        if (operation.type === 'fill' || operation.tool === 'pen') this.#penCount++
       }
     }
 
@@ -171,12 +214,13 @@ export class Drawing {
   }
 
   loadDocument(value: unknown): void {
-    const { operations, sampleCount, penCount, brushCount, fillCount, tips } = readDocument(value)
+    const { operations, sampleCount, penCount, brushCount, fillCount, areaCount, tips } = readDocument(value)
     this.#operations = operations
     this.#sampleCount = sampleCount
     this.#penCount = penCount
     this.#brushCount = brushCount
     this.#fillCount = fillCount
+    this.#areaCount = areaCount
     this.#tips = tips
     this.#active = undefined
     this.#renderer?.replay(operations)
