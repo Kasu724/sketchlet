@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.3.0-rc.1.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.3.0-rc.2.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -37,10 +37,10 @@ Every `<sketchlet-canvas>` opens in Studio. See `/plain.html` on the local Vite 
 ### Arrange the workspace
 
 - Drag a panel tab over the left or right half of another tab. The red vertical line shows exactly where it will go, including within its own group. Drop on a shaded panel body to make the dragged tab first.
-- A horizontal line across the dock inserts a panel above, below, or between panels. Drop over the canvas to float, or at the outer left or right edge to dock. Escape cancels a drag.
-- Grab the empty part of a tab header to move the whole tab group. Drag the empty middle of the top bar to move the entire pane. Dropping a stack on an occupied side swaps the two stacks.
+- Drag to the top or bottom edge of a panel. A red horizontal line shows where the new panel will go. Drop over the canvas to float, or at the outer left or right edge to dock. Escape cancels a drag.
+- Grab the empty part of a tab header to move the whole tab group. Drag the empty middle of the top bar to move the entire pane. Drop on the red line to insert the entire stack into a dock or floating pane, keeping its order and active tabs. Dropping on an occupied outer edge away from the line swaps the two stacks.
 - Click the double arrows on the left of a pane’s top bar to collapse it. Click again to restore its width. Drag the three vertical lines on the right to resize the pane, or focus the lines and use the left and right arrow keys.
-- Drag the inner edge of a dock to change its width or a panel's bottom edge to change its height. Floating panes have four resize edges and a bottom-right corner grip. The brush size grid wraps with the pane.
+- Drag the inner edge of a dock to change its width or a panel's bottom edge to change its height. Floating panes have four resize edges and a bottom-right corner grip. The brush size grid wraps with the pane. Shortening the Color panel shrinks the wheel down to 155 px before the panel scrolls.
 - On desktop, drag the middle of the bar above the tools to float them or dock them beside either side of the drawing area. Drag the tool strip's inner edge to make room for multiple columns. In a wide strip, insert tools to the left or right of an icon.
 - Drag a vertical toolbar icon above or below another tool. A thin line inserts it in that group. The thicker line on a separator or beyond the first or last tool creates a separate group. On a scrollable touch toolbar, hold a tool briefly before dragging. With a tool focused, use Alt + ↑/↓ to move it or Alt + Shift + ↑/↓ to create a group.
 - Reset panels restores the initial layout and tool order. On narrow screens, select a drawing tool to open its subtools, or choose the color, size or settings icon. Collapse the pane with its double arrows to return to the drawing.

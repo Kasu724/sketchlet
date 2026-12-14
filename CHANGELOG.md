@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-rc.2 · Local candidate
+
+- Drag an entire docked or floating pane above, below or between other panels. Its panel order and selected tabs stay intact.
+- The color wheel shrinks before scrolling. Tabs stand out against darker headers, and the stepper arrows sit closer together.
+
 ## 0.3.0-rc.1 · Local candidate
 
 - Fixed the oversized logo flash during startup. The playground header now has its final dimensions before JavaScript runs.
