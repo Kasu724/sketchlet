@@ -1,4 +1,4 @@
-import type { BrushPreset, BrushSettings, SketchletCanvas } from '../contract.js'
+import type { BrushPreset, BrushSettings, SketchletCanvas, Tool } from '../contract.js'
 import { Renderer } from '../core/render.js'
 import { readAbr } from '../brushes/abr.js'
 import { readSut } from '../brushes/sut.js'
@@ -9,9 +9,33 @@ const fields = [
   ['opacity', 1, 100], ['flow', 1, 100], ['hardness', 0, 100], ['spacing', 1, 500],
   ['roundness', 1, 100], ['angle', -180, 180],
 ] as const
+export const presetStyles = `
+.preset-popup {
+  --blue:#a8caff; position:fixed; inset:auto; z-index:11; margin:0;
+  max-width:calc(100vw - 16px); max-height:calc(100vh - 16px);
+  padding:4px; background:#34363b; color:#eee; font:inherit; border:1px solid #727680;
+  border-radius:4px; box-shadow:0 4px 16px #0008; overflow:auto;
+}
+.preset-menu { min-width:132px }
+.preset-menu button { display:block; width:100%; text-align:left; padding:2px 9px }
+.preset-menu button:is(:hover,:focus-visible) { background:#536887 }
+.preset-menu button[aria-disabled=true] { opacity:.5; cursor:default }
+.preset-rename { width:216px; max-width:100%; padding:6px }
+.preset-rename label { display:grid; gap:4px }
+.preset-rename input { width:100% }
+.preset-rename [role=alert] { margin-block:4px; color:#ffc9c9; overflow-wrap:anywhere }
+.preset-rename [role=alert]:empty { display:none }
+.preset-rename div { display:flex; justify-content:flex-end; gap:4px; margin-top:6px }
+.preset-rename button { padding:2px 8px; border-color:#727680 }
+`
+
 function preset(name: string, size: number, settings: Partial<BrushSettings> = {}): BrushPreset {
   return { name, size, opacity: 100, flow: 100, hardness: 100, spacing: 10, roundness: 100,
     angle: 0, pressure: true, ...settings }
+}
+
+function copyPreset(brush: BrushPreset): BrushPreset {
+  return brush.tip ? { ...brush, tip: { ...brush.tip } } : { ...brush }
 }
 
 // Draw a small sample with the same engine used for the artwork, independent
@@ -53,16 +77,39 @@ export function brushPanels(host: SketchletCanvas) {
   }
   const chosen = { pen: presets.pen[0], eraser: presets.eraser[0] }
   const original = new WeakMap<BrushPreset, BrushPreset>()
+  const imported = new WeakSet<BrushPreset>()
   const content = document.createElement('div')
   content.className = 'presets'
   content.innerHTML = `<div class="list"></div><div class="imports">
     <button title="Import Photoshop ABR or Clip Studio Paint SUT">＋ Import brush</button>
     <input type="file" accept=".abr,.sut" hidden><span>.abr / .sut</span></div>
-    <div role="status"></div>`
+    <div role="status"></div>
+    <div class="preset-popup" popover="manual" hidden>
+      <div class="preset-menu" role="menu" aria-label="Brush preset actions">
+        <button type="button" role="menuitem" tabindex="-1">Duplicate</button>
+        <button type="button" role="menuitem" tabindex="-1">Rename</button>
+        <button type="button" role="menuitem" tabindex="-1">Delete</button>
+        <button type="button" role="menuitem" tabindex="-1">Reset</button>
+      </div>
+      <form class="preset-rename" aria-label="Rename preset" hidden>
+        <label>Preset name <input type="text" aria-describedby="preset-rename-error"></label>
+        <p id="preset-rename-error" role="alert"></p>
+        <div><button type="button">Cancel</button><button type="submit">Save</button></div>
+      </form>
+    </div>`
   const list = content.querySelector<HTMLElement>('.list')!
   const status = content.querySelector<HTMLElement>('[role=status]')!
-  const file = content.querySelector('input')!
+  const file = content.querySelector<HTMLInputElement>('input[type=file]')!
   const importButton = content.querySelector('button')!
+  const popup = content.querySelector<HTMLElement>('.preset-popup')!
+  const nativePopover = typeof popup.showPopover === 'function' && typeof popup.hidePopover === 'function'
+  if (!nativePopover) popup.removeAttribute('popover')
+  const menu = popup.querySelector<HTMLElement>('.preset-menu')!
+  const menuItems = [...menu.querySelectorAll('button')]
+  const [duplicate, rename, remove, reset] = menuItems
+  const form = popup.querySelector('form')!
+  const nameInput = form.querySelector('input')!
+  const error = form.querySelector<HTMLElement>('[role=alert]')!
   const settings = document.createElement('div')
   settings.className = 'properties'
   settings.innerHTML = `<strong></strong>
@@ -80,9 +127,9 @@ export function brushPanels(host: SketchletCanvas) {
   const value = size.querySelectorAll('input')[1]
   const grid = size.querySelectorAll<HTMLButtonElement>('button')
   const current = () => chosen[host.tool]
-  const setSize = (n: number) => {
+  const setSize = (n: number, tool = host.tool) => {
     const bounded = Math.min(2000, Math.max(.7, n))
-    if (host.tool === 'pen') host.penSize = bounded
+    if (tool === 'pen') host.penSize = bounded
     else host.eraserSize = bounded
   }
   const factor = Math.log(2000 / .7)
@@ -91,49 +138,210 @@ export function brushPanels(host: SketchletCanvas) {
     setSize(Number.isFinite(value.valueAsNumber) ? value.valueAsNumber : current().size)
     updatePreview()
   }
-  slider.onchange = updatePreview
+  slider.onchange = () => updatePreview()
   value.onkeydown = event => { if (event.key === 'Enter') value.blur() }
   for (const button of grid) button.onclick = () => { setSize(Number(button.dataset.size)); updatePreview() }
 
-  function choose(item: BrushPreset) {
-    const size = item.size
-    chosen[host.tool] = item
+  function choose(tool: Tool, item: BrushPreset) {
+    if (host.disabled) return
+    chosen[tool] = item
+    setSize(item.size, tool)
     // Return from a temporary navigation tool to the selected brush.
-    host.tool = presets.pen.includes(item) ? 'pen' : 'eraser'
-    setSize(size)
+    host.tool = tool
   }
 
+  const buttons = new Map<BrushPreset, HTMLButtonElement>()
   let visible: BrushPreset[] | undefined
   function renderChoices() {
-    visible = presets[host.tool]
-    list.replaceChildren()
-    for (const item of visible) {
-      if (!original.has(item)) original.set(item, { ...item })
-      const button = document.createElement('button')
-      button.title = item.name
-      button.append(preview(item), item.name)
-      button.onclick = () => choose(item)
-      list.append(button)
+    cancel()
+    const tool = host.tool
+    visible = presets[tool]
+    buttons.clear()
+    list.replaceChildren(...visible.map(item => createChoice(tool, item)))
+  }
+
+  function createChoice(tool: Tool, item: BrushPreset) {
+    if (!original.has(item)) original.set(item, copyPreset(item))
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.disabled = host.disabled
+    button.setAttribute('aria-haspopup', 'menu')
+    button.setAttribute('aria-expanded', 'false')
+    button.setAttribute('aria-keyshortcuts', 'Shift+F10')
+    button.append(preview(item), document.createTextNode(''))
+    showName(item, button)
+    button.onclick = () => choose(tool, item)
+    button.oncontextmenu = event => {
+      if (host.disabled) return
+      event.preventDefault()
+      const point = event.clientX || event.clientY ? event : undefined
+      openMenu(tool, item, button, point)
+    }
+    button.onkeydown = event => {
+      if (host.disabled || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return
+      event.preventDefault()
+      openMenu(tool, item, button)
+    }
+    buttons.set(item, button)
+    return button
+  }
+
+  function showName(item: BrushPreset, button: HTMLButtonElement) {
+    button.title = item.name
+    button.lastChild!.textContent = item.name
+  }
+
+  let target: { tool: Tool; item: BrushPreset; button: HTMLButtonElement; x: number; y: number } | undefined
+  let outside: AbortController | undefined
+
+  function cancel() {
+    target?.button.setAttribute('aria-expanded', 'false')
+    target = undefined
+    outside?.abort()
+    outside = undefined
+    if (nativePopover && popup.matches(':popover-open')) popup.hidePopover()
+    popup.hidden = true
+    if (popup.parentElement !== content) content.append(popup)
+  }
+
+  function closeAndFocus(button = target?.button) {
+    cancel()
+    if (!host.disabled) button?.focus({ preventScroll: true })
+  }
+
+  function position(x: number, y: number) {
+    const { clientWidth, clientHeight } = popup.ownerDocument.documentElement
+    popup.style.left = `${Math.max(8, Math.min(x, clientWidth - popup.offsetWidth - 8))}px`
+    popup.style.top = `${Math.max(8, Math.min(y, clientHeight - popup.offsetHeight - 8))}px`
+  }
+
+  function openMenu(tool: Tool, item: BrushPreset, button: HTMLButtonElement, point?: MouseEvent) {
+    if (!button.isConnected) return
+    cancel()
+    const rect = button.getBoundingClientRect()
+    target = { tool, item, button, x: point?.clientX ?? rect.left, y: point?.clientY ?? rect.bottom }
+    remove.setAttribute('aria-disabled', String(presets[tool].length === 1))
+    form.hidden = true
+    menu.hidden = false
+    if (!nativePopover) host.shadowRoot!.append(popup)
+    popup.hidden = false
+    if (nativePopover) popup.showPopover()
+    button.setAttribute('aria-expanded', 'true')
+    position(target.x, target.y)
+    duplicate.focus()
+    outside = new AbortController()
+    // WebKit can clear focus on mousedown before the menu button's click.
+    // Dismiss on an actual outside target, not a transient loss of focus.
+    for (const type of ['pointerdown', 'focusin'] as const) {
+      popup.ownerDocument.addEventListener(type, event => {
+        if (!event.composedPath().includes(popup)) cancel()
+      }, { capture: true, signal: outside.signal })
     }
   }
-  function updatePreview() {
-    const index = presets[host.tool].indexOf(current())
-    list.children[index].firstElementChild?.replaceWith(preview(current()))
+
+  popup.onkeydown = event => {
+    if (event.key === 'Escape' || (event.key === 'Tab' && !menu.hidden)) {
+      if (event.key === 'Escape') event.preventDefault()
+      closeAndFocus()
+    }
+    if (menu.hidden) return
+    const index = menuItems.indexOf(event.target as HTMLButtonElement)
+    if (event.key === 'Home') menuItems[0].focus()
+    else if (event.key === 'End') menuItems.at(-1)?.focus()
+    else if (event.key === 'ArrowDown') menuItems[(index + 1) % menuItems.length].focus()
+    else if (event.key === 'ArrowUp') menuItems[(index + menuItems.length - 1) % menuItems.length].focus()
+    else return
+    event.preventDefault()
+  }
+
+  function hasName(tool: Tool, name: string, except?: BrushPreset) {
+    return presets[tool].some(item => item !== except && item.name.toLowerCase() === name.toLowerCase())
+  }
+
+  duplicate.onclick = () => {
+    if (!target || host.disabled) return
+    const { tool, item, button } = target
+    const copy = copyPreset(item)
+    const base = `${item.name} copy`
+    copy.name = base
+    for (let n = 2; hasName(tool, copy.name); n++) copy.name = `${base} ${n}`
+    presets[tool].splice(presets[tool].indexOf(item) + 1, 0, copy)
+    const choice = createChoice(tool, copy)
+    button.after(choice)
+    choose(tool, copy)
+    closeAndFocus(choice)
+    choice.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
+  rename.onclick = () => {
+    if (!target || host.disabled) return
+    nameInput.value = target.item.name
+    nameInput.removeAttribute('aria-invalid')
+    error.textContent = ''
+    menu.hidden = true
+    form.hidden = false
+    position(target.x, target.y)
+    nameInput.focus()
+    nameInput.select()
+  }
+  form.querySelector('button')!.onclick = () => closeAndFocus()
+  form.onsubmit = event => {
+    event.preventDefault()
+    if (!target || host.disabled) return
+    const { tool, item, button } = target
+    const name = nameInput.value.trim()
+    error.textContent = !name ? 'Enter a preset name.' : hasName(tool, name, item) ? 'That preset name is already in use.' : ''
+    if (error.textContent) {
+      nameInput.setAttribute('aria-invalid', 'true')
+      nameInput.focus()
+      return
+    }
+    item.name = name
+    showName(item, button)
+    if (item === current()) setSize(item.size)
+    closeAndFocus()
+  }
+
+  remove.onclick = () => {
+    if (!target || host.disabled) return
+    const { tool, item, button } = target
+    const items = presets[tool]
+    if (items.length === 1) return
+    const index = items.indexOf(item)
+    items.splice(index, 1)
+    const next = items[index] ?? items[index - 1]
+    closeAndFocus(buttons.get(next))
+    button.remove()
+    buttons.delete(item)
+    if (item === current()) choose(tool, next)
+  }
+
+  reset.onclick = () => {
+    if (!target || host.disabled) return
+    resetBrush(target.item)
+    closeAndFocus()
+  }
+
+  function resetBrush(item: BrushPreset) {
+    const defaults = original.get(item)
+    if (!defaults || host.disabled) return
+    Object.assign(item, copyPreset(defaults), { name: item.name })
+    if (item === current()) setSize(item.size)
+    updatePreview(item)
+  }
+
+  function updatePreview(item = current()) {
+    buttons.get(item)?.firstElementChild?.replaceWith(preview(item))
   }
   for (const [i, [key]] of fields.entries()) {
-    sliders[i].onchange = updatePreview
+    sliders[i].onchange = () => updatePreview()
     sliders[i].oninput = () => {
       current()[key] = sliders[i].valueAsNumber
       sync()
     }
   }
   pressure.onchange = () => { current().pressure = pressure.checked; updatePreview() }
-  settings.querySelector('button')!.onclick = () => {
-    const brush = current()
-    Object.assign(brush, original.get(brush))
-    setSize(brush.size)
-    updatePreview()
-  }
+  settings.querySelector('button')!.onclick = () => resetBrush(current())
 
   importButton.onclick = () => file.click()
   let busy = false
@@ -151,12 +359,14 @@ export function brushPanels(host: SketchletCanvas) {
       if (!parse) throw new Error('Choose a .sut or .abr brush file.')
       const items = await parse(new Uint8Array(await source.arrayBuffer()), source.name.slice(0, -4))
       if (!items.length) throw new Error('No compatible brushes found.')
-      if (items.length + presets.pen.length > 70) throw new Error('This workspace holds up to 64 imported brushes.')
+      if (items.length + presets.pen.filter(item => imported.has(item)).length > 64) {
+        throw new Error('This workspace holds up to 64 imported brushes.')
+      }
       if (host.disabled || !content.isConnected) { status.textContent = 'Import cancelled.'; return }
+      for (const item of items) imported.add(item)
       presets.pen.unshift(...items)
       visible = undefined
-      host.tool = 'pen'
-      choose(items[0])
+      choose('pen', items[0])
       list.scrollTop = 0
       status.textContent = 'Imported ' + items.length + (extension === 'sut' && items.some(item => item.tip) ? '. Uses the first tip preview.' : '. Effects may differ.')
     } catch (error) {
@@ -175,7 +385,7 @@ export function brushPanels(host: SketchletCanvas) {
     slider.value = String(Math.log(n / .7) / factor * 1000)
     value.value = String(n)
     for (const button of grid) button.setAttribute('aria-pressed', String(Number(button.dataset.size) === n))
-    presets[host.tool].forEach((brush, i) => list.children[i].setAttribute('aria-pressed', String(brush === item)))
+    for (const [brush, button] of buttons) button.setAttribute('aria-pressed', String(brush === item))
     settings.querySelector('strong')!.textContent = item.name
     for (const [i, [key]] of fields.entries()) {
       sliders[i].value = String(item[key])
@@ -186,5 +396,5 @@ export function brushPanels(host: SketchletCanvas) {
   }
 
   return { brushes: { label: 'Sub Tool', content }, properties: { label: 'Tool Property', content: settings },
-    size: { label: 'Brush Size', content: size }, current, sync }
+    size: { label: 'Brush Size', content: size }, current, sync, cancel }
 }
