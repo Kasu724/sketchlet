@@ -1,5 +1,6 @@
 import { surface } from '../contract.js'
 import type { BrushSettings, BrushTip } from '../contract.js'
+import { AdvancedStroke, brushDetail } from './advanced.js'
 import type { PackedFill, PackedOperation, PackedStroke } from './model.js'
 
 export function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
@@ -209,6 +210,7 @@ class StudioStroke {
 
 export class Renderer {
   #studio?: StudioStroke
+  #advanced?: AdvancedStroke
   #stamp?: CanvasRenderingContext2D
   #stampKey?: StampKey
   #layer?: CanvasRenderingContext2D
@@ -247,6 +249,8 @@ export class Renderer {
   }
 
   #start(stroke: PackedStroke, live: boolean): void {
+    this.#advanced?.release()
+    this.#advanced = undefined
     this.#studio?.layer?.restore()
     this.#studio = undefined
     const { context } = this
@@ -254,6 +258,13 @@ export class Renderer {
     context.globalCompositeOperation = mode
     context.fillStyle = stroke.color
     const { brush } = stroke
+    const detail = brush && brushDetail(brush)
+    if (brush && detail && context.canvas.width && context.canvas.height) {
+      context.globalAlpha = 1
+      this.#advanced = new AdvancedStroke(context, projection(context.canvas), brush, detail, stroke, live)
+      this.#advanced.paint(stroke, 0)
+      return
+    }
     // A solid round brush has a continuous outline even when the browser
     // sends only two widely separated samples for a fast pen movement.
     if (!brush || (!brush.tip && brush.opacity === 100 && brush.flow === 100 &&
@@ -292,6 +303,14 @@ export class Renderer {
   }
 
   #composite(stroke: PackedStroke): void {
+    if (this.#advanced) {
+      if (this.#advanced.hasComposite) {
+        this.context.restore()
+        this.#advanced.composite()
+        project(this.context)
+      }
+      return
+    }
     const studio = this.#studio
     if (!studio?.layer) return
     const dirty = studio.takeDirty()
@@ -332,6 +351,8 @@ export class Renderer {
   }
 
   finish(): void {
+    this.#advanced?.release()
+    this.#advanced = undefined
     this.#studio = undefined
     this.context.globalAlpha = 1
     if (this.#layer) resizeCanvas(this.#layer.canvas, 0, 0)
@@ -339,7 +360,8 @@ export class Renderer {
   }
 
   #paint(stroke: PackedStroke, offset: number): void {
-    if (this.#studio) this.#studio.paint(stroke, offset)
+    if (this.#advanced) this.#advanced.paint(stroke, offset)
+    else if (this.#studio) this.#studio.paint(stroke, offset)
     else paintSample(this.context, stroke, offset)
   }
 

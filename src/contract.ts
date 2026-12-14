@@ -18,7 +18,45 @@ export interface BrushTip {
   /** Row-major 8-bit alpha, base64 encoded. Up to 256 by 256 pixels. */
   alpha: string
 }
+/** Sparse overrides, stored with a stroke when using the detail editor. */
+export const detailDefaults = {
+  minSize: 0, minPixel: false, screenSize: false, sizeRandom: 0, sizeTilt: 0, sizeSpeed: 0,
+  pressureCurve: [0, 25, 50, 75, 100] as number[],
+  opacityPressure: 0, opacityRandom: 0, opacityTilt: 0, opacitySpeed: 0,
+  densityPressure: 0, densityRandom: 0, densityGap: false,
+  blend: 'source-over' as 'source-over' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity' | 'lighter' | 'destination-out' | 'destination-over',
+  mixing: 'off' as 'off' | 'blend' | 'running' | 'blur', paint: 65, paintDensity: 100, stretch: 20,
+  hue: 0, saturation: 0, brightness: 0, perStroke: false,
+  aa: 'medium' as 'none' | 'weak' | 'medium' | 'strong',
+  shape: 'round' as 'round' | 'square' | 'diamond' | 'material',
+  angleMode: 'fixed' as 'fixed' | 'direction' | 'pen' | 'random', angleRandom: 0, flipX: false, flipY: false,
+  spray: false, particleSize: 15, particles: 6, deviation: 50, particleAngle: 0,
+  repeat: 'sequence' as 'sequence' | 'reverse' | 'alternate' | 'random', continuous: false,
+  gapRandom: 0, ribbon: false, darkenTips: false,
+  texture: 'none' as 'none' | 'paper' | 'canvas' | 'noise' | 'material',
+  textureDensity: 50, textureScale: 100, textureAngle: 0, textureInvert: false, textureBrightness: 0, textureContrast: 0,
+  textureMode: 'multiply' as 'multiply' | 'subtract' | 'overlay' | 'height', textureEach: false,
+  dual: false, dualMode: 'multiply' as 'multiply' | 'add' | 'subtract' | 'darken',
+  dualSize: 80, dualShape: 'round' as 'round' | 'square' | 'diamond' | 'material', dualHardness: 80,
+  dualAngle: 0, dualRoundness: 100, dualFlow: 100, dualSpray: 0, dualSpacing: 10, dualTexture: 0,
+  edge: 0, edgeOpacity: 60, edgeDarkness: 40, edgeBlur: 0,
+  sharp: false, adjustSpeed: false, stabilizationMode: 'balanced' as 'balanced' | 'responsive' | 'steady',
+  postCorrection: 0, taperStart: 0, taperEnd: 0, taperMin: 0, taperOpacity: false,
+  antiOverflow: false, tolerance: 10, areaScale: 0,
+}
+export type BrushDetail = Partial<typeof detailDefaults>
+export interface BrushMotion {
+  /** Normalized tilt and speed, pen azimuth in signed degrees. */
+  tilt: number
+  speed: number
+  azimuth: number
+}
 export interface BrushSettings {
+  detail?: BrushDetail
+  extraTips?: BrushTip[]
+  textureTip?: BrushTip
+  dualTip?: BrushTip
+  seed?: number
   opacity: number
   flow: number
   hardness: number
@@ -29,6 +67,8 @@ export interface BrushSettings {
   tip?: BrushTip
 }
 export interface BrushPreset extends BrushSettings {
+  stabilization?: number
+  importNotes?: string[]
   name: string
   size: number
 }
@@ -36,7 +76,9 @@ export interface Stroke {
   /** Solid, closed pen path (version 3). */
   fill?: true
   /** A tip index references the document’s shared alpha masks. */
-  brush?: Omit<BrushSettings, 'tip'> & { tip?: number }
+  brush?: Omit<BrushSettings, 'tip' | 'textureTip' | 'dualTip' | 'extraTips'> & { extraTips?: number[]; tip?: number; textureTip?: number; dualTip?: number }
+  /** One flattened [tilt, speed, azimuth] triple per sample when motion is needed. */
+  motion?: number[]
   type: 'stroke'
   tool: Tool
   size: number
@@ -52,7 +94,7 @@ export interface AreaFill {
 }
 export type Operation = Stroke | AreaFill | { type: 'clear' }
 export interface SketchDocument {
-  version: 1 | 2 | 3 | 4
+  version: 1 | 2 | 3 | 4 | 5
   width: 1200
   height: 900
   operations: Operation[]
@@ -64,7 +106,7 @@ export interface ExportOptions {
   background?: 'transparent' | string
 }
 export interface ChangeDetail {
-  version: 1 | 2 | 3 | 4
+  version: 1 | 2 | 3 | 4 | 5
   empty: boolean
   reason: 'stroke' | 'clear' | 'undo' | 'load'
 }

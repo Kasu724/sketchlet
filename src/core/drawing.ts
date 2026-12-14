@@ -1,7 +1,8 @@
 import { maxOperations, maxSamples, surface } from '../contract.js'
-import type { ExportOptions, Sample, SketchDocument } from '../contract.js'
+import type { BrushMotion, ExportOptions, Sample, SketchDocument } from '../contract.js'
+import { correctStroke, usesMotion, writeLiveMotion } from './detail.js'
 import { readExportOptions, renderPng } from './export.js'
-import { hexColor, readBrush, readDocument, snapshot, supportsPressure, TipBudget, TipTable, variesPressure, writeLiveSample } from './model.js'
+import { hasAdvancedStroke, hexColor, readBrush, readDocument, snapshot, supportsPressure, TipBudget, TipTable, variesPressure, writeLiveSample } from './model.js'
 import type { Brush, PackedFill, PackedOperation, PackedStroke } from './model.js'
 import { Renderer, resizeCanvas } from './render.js'
 
@@ -13,6 +14,7 @@ export class Drawing {
   #brushCount = 0
   #fillCount = 0
   #areaCount = 0
+  #advancedCount = 0
   #tips = new TipBudget()
   #active?: PackedStroke
   #minPressure = 0
@@ -28,6 +30,7 @@ export class Drawing {
   }
 
   get version(): SketchDocument['version'] {
+    if (this.#advancedCount || (this.#active && hasAdvancedStroke(this.#active))) return 5
     if (this.#areaCount) return 4
     if (this.#fillCount) return 3
     return this.#brushCount || this.#active?.brush ? 2 : 1
@@ -51,19 +54,27 @@ export class Drawing {
     this.#renderer?.replay(this.#operations, this.#active, true, true)
   }
 
-  begin(brush: Brush, sample: Sample): boolean {
+  begin(brush: Brush, sample: Sample, motion?: BrushMotion): boolean {
     if (this.#active || this.full
       || (brush.tool === 'eraser' && this.empty)) {
       return false
     }
 
     const settings = readBrush(brush.tool, brush.size, brush.color, brush.brush)
-    if (!settings || !this.#tips.add(settings.brush?.tip)) return false
+    if (!settings || !this.#tips.addBrush(settings.brush)) return false
     const samples = new Float32Array(Math.min(16, maxSamples - this.#sampleCount) * 3)
     writeLiveSample(samples, 0, sample)
     this.#minPressure = this.#maxPressure = samples[2]
-    this.#active = { type: 'stroke', ...settings, samples, used: 3, pressureSensitive: false }
-    this.#renderer?.start(this.#active)
+    const stroke: PackedStroke = { type: 'stroke', ...settings, samples, used: 3, pressureSensitive: false }
+    if (usesMotion(stroke.brush?.detail)) {
+      stroke.motion = new Float32Array(samples.length)
+      writeLiveMotion(stroke.motion, 0, motion)
+    }
+    if (stroke.brush && stroke.brush.seed === undefined && hasAdvancedStroke(stroke)) {
+      stroke.brush.seed = Math.floor(Math.random() * 2 ** 32)
+    }
+    this.#active = stroke
+    this.#renderer?.start(stroke)
     return true
   }
 
@@ -127,19 +138,25 @@ export class Drawing {
     return true
   }
 
-  append(sample: Sample): void {
+  append(sample: Sample, motion?: BrushMotion): boolean {
     const stroke = this.#active
-    if (!stroke) return
+    if (!stroke) return false
     const offset = stroke.used
     const nextLength = offset + 3
     const limit = (maxSamples - this.#sampleCount) * 3
-    if (nextLength > limit) return
+    if (nextLength > limit) return false
     if (nextLength > stroke.samples.length) {
       const expanded = new Float32Array(Math.min(limit, stroke.samples.length * 2))
       expanded.set(stroke.samples)
       stroke.samples = expanded
+      if (stroke.motion) {
+        const expandedMotion = new Float32Array(expanded.length)
+        expandedMotion.set(stroke.motion)
+        stroke.motion = expandedMotion
+      }
     }
     writeLiveSample(stroke.samples, offset, sample)
+    if (stroke.motion) writeLiveMotion(stroke.motion, offset, motion)
     stroke.used = nextLength
 
     if (supportsPressure(stroke) && !stroke.pressureSensitive) {
@@ -150,23 +167,29 @@ export class Drawing {
         stroke.pressureSensitive = true
         // Earlier marks now have different widths. Apply the transition once per stroke.
         this.#renderer?.replay(this.#operations, stroke, false, true)
-        return
+        return true
       }
     }
 
     this.#renderer?.extend(stroke)
+    return true
   }
 
   finish(): boolean {
     const stroke = this.#active
     if (!stroke) return false
     if (stroke.samples.length !== stroke.used) stroke.samples = stroke.samples.slice(0, stroke.used)
+    if (stroke.motion && stroke.motion.length !== stroke.used) stroke.motion = stroke.motion.slice(0, stroke.used)
+    const detail = stroke.brush?.detail
+    if (detail?.postCorrection) correctStroke(stroke.samples, detail.postCorrection)
     this.#operations.push(stroke)
     this.#sampleCount += stroke.used / 3
     if (stroke.tool === 'pen') this.#penCount++
     if (stroke.brush) this.#brushCount++
+    if (hasAdvancedStroke(stroke)) this.#advancedCount++
     this.#active = undefined
-    this.#renderer?.finish()
+    if (detail?.taperStart || detail?.taperEnd || detail?.postCorrection) this.#renderer?.replay(this.#operations)
+    else this.#renderer?.finish()
     return true
   }
 
@@ -184,7 +207,8 @@ export class Drawing {
       if (removed.tool === 'pen') this.#penCount--
       if (removed.brush) this.#brushCount--
       if (removed.fill) this.#fillCount--
-      this.#tips.delete(removed.brush?.tip)
+      if (hasAdvancedStroke(removed)) this.#advancedCount--
+      this.#tips.deleteBrush(removed.brush)
     } else {
       for (let index = this.#operations.length - 1; index >= 0; index--) {
         const operation = this.#operations[index]
@@ -214,13 +238,14 @@ export class Drawing {
   }
 
   loadDocument(value: unknown): void {
-    const { operations, sampleCount, penCount, brushCount, fillCount, areaCount, tips } = readDocument(value)
+    const { operations, sampleCount, penCount, brushCount, fillCount, areaCount, advancedCount, tips } = readDocument(value)
     this.#operations = operations
     this.#sampleCount = sampleCount
     this.#penCount = penCount
     this.#brushCount = brushCount
     this.#fillCount = fillCount
     this.#areaCount = areaCount
+    this.#advancedCount = advancedCount
     this.#tips = tips
     this.#active = undefined
     this.#renderer?.replay(operations)

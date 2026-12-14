@@ -1,7 +1,9 @@
-import type { Brush } from './model.js'
-import { surface, type Sample } from '../contract.js'
+import { detailDefaults, surface, type BrushDetail, type BrushMotion, type Sample } from '../contract.js'
+import { inRange, usesMotion } from './detail.js'
+import { supportsPressure, type Brush } from './model.js'
 
 const maxPixels = 4_000_000
+const sprayInterval = 50
 
 export interface Coordinates {
   width: number
@@ -16,17 +18,25 @@ function defaultBounds(canvas: HTMLCanvasElement): Coordinates {
 
 interface Target {
   resize(width: number, height: number): void
-  begin(brush: Brush, sample: Sample): boolean
-  append(sample: Sample): void
+  begin(brush: Brush, sample: Sample, motion?: BrushMotion): boolean
+  append(sample: Sample, motion?: BrushMotion): boolean | void
   finish(): boolean
 }
 
 interface ActivePointer {
   id: number
+  pen: boolean
   usePressure: boolean
   last: Sample
   filtered: Sample
   strength: number
+  sharp: boolean
+  adjustSpeed: boolean
+  mode: NonNullable<BrushDetail['stabilizationMode']>
+  time: number
+  direction?: [x: number, y: number]
+  motion?: BrushMotion
+  spray?: { frame?: number; since?: number }
 }
 
 type View = NonNullable<Document['defaultView']>
@@ -42,6 +52,27 @@ function clamp(value: number): number {
 
 function penPressure(pressure: number): number {
   return Number.isFinite(pressure) && pressure > 0 ? clamp(pressure) : 0.5
+}
+
+const stabilization = {
+  balanced: { smoothing: 8, lag: 32 },
+  responsive: { smoothing: 4, lag: 18 },
+  steady: { smoothing: 12, lag: 46 },
+}
+
+const radiansToDegrees = 180 / Math.PI
+
+function orientation(event: PointerEvent, pen: boolean): Pick<BrushMotion, 'tilt' | 'azimuth'> {
+  if (!pen) return { tilt: 0, azimuth: 0 }
+  const { altitudeAngle, azimuthAngle, tiltX, tiltY } = event
+  if (inRange(altitudeAngle, 0, Math.PI / 2) && altitudeAngle < Math.PI / 2 && Number.isFinite(azimuthAngle)) {
+    const degrees = azimuthAngle * radiansToDegrees
+    const azimuth = ((degrees % 360 + 540) % 360) - 180
+    return { tilt: 1 - altitudeAngle / (Math.PI / 2), azimuth }
+  }
+  const x = inRange(tiltX, -90, 90) ? Math.tan(tiltX / radiansToDegrees) : 0
+  const y = inRange(tiltY, -90, 90) ? Math.tan(tiltY / radiansToDegrees) : 0
+  return { tilt: Math.atan(Math.hypot(x, y)) * radiansToDegrees / 90, azimuth: Math.atan2(y, x) * radiansToDegrees }
 }
 
 export class Input {
@@ -100,6 +131,7 @@ export class Input {
     this.#view?.removeEventListener('resize', this.refresh)
     this.#resolution?.removeEventListener('change', this.#resolutionChanged)
     this.#resolution = undefined
+    this.#cancelSpray(this.#active)
     this.#view = null
 
     this.finish()
@@ -109,7 +141,7 @@ export class Input {
     const active = this.#active
     if (!active) return
     // Finish exactly under the pointer, even for sparse/coalesced input.
-    if (active.filtered !== active.last) this.drawing.append(active.last)
+    if (active.filtered !== active.last) this.#drawSample(active.last, active.motion)
     this.discard()
     if (this.drawing.finish()) this.changed()
   }
@@ -117,6 +149,7 @@ export class Input {
   discard(): void {
     const active = this.#active
     this.#active = undefined
+    this.#cancelSpray(active)
     if (active && this.canvas.hasPointerCapture(active.id)) {
       this.canvas.releasePointerCapture(active.id)
     }
@@ -166,20 +199,86 @@ export class Input {
     ]
   }
 
-  #append(active: ActivePointer, event: PointerEvent, rect: Coordinates, pressure: number): void {
-    const sample = this.#sample(event, rect, pressure)
-    if (sample && sample.some((value, index) => value !== active.last[index])) {
-      const previous = active.filtered
-      active.last = sample
-      if (active.strength) {
-        // Spatially bound the lag so a fast drag cannot leave a long trailing line.
-        const dx = sample[0] - previous[0], dy = sample[1] - previous[1]
-        const distance = Math.hypot(dx * surface.width, dy * surface.height)
-        const mix = Math.max(1 / (1 + 8 * active.strength), 1 - 32 * active.strength / (distance || 1))
-        active.filtered = [previous[0] + dx * mix, previous[1] + dy * mix, sample[2]]
-      } else active.filtered = sample
-      this.drawing.append(active.filtered)
+  #drawSample(sample: Sample, motion?: BrushMotion): boolean | void {
+    return motion ? this.drawing.append(sample, motion) : this.drawing.append(sample)
+  }
+
+  #cancelSpray(active?: ActivePointer): void {
+    const spray = active?.spray
+    if (spray?.frame !== undefined) {
+      this.#view?.cancelAnimationFrame?.(spray.frame)
+      spray.frame = undefined
     }
+  }
+
+  #scheduleSpray(active: ActivePointer): void {
+    const { spray } = active
+    const view = this.#view
+    if (this.#active !== active || !spray || typeof view?.requestAnimationFrame !== 'function') return
+    spray.frame = view.requestAnimationFrame(time => {
+      spray.frame = undefined
+      if (this.#active !== active) return
+      spray.since ??= time
+      if (time - spray.since >= sprayInterval) {
+        spray.since = time
+        active.time = time
+        // Let stabilization settle under the pointer, then record stationary dabs at that position.
+        active.filtered = active.last
+        if (active.motion?.speed) active.motion = { ...active.motion, speed: 0 }
+        if (this.#drawSample(active.last, active.motion) === false) return
+      }
+      this.#scheduleSpray(active)
+    })
+  }
+
+  #append(active: ActivePointer, event: PointerEvent, rect: Coordinates, pressure: number, released = false): void {
+    const sample = this.#sample(event, rect, pressure)
+    if (!sample) return
+
+    const rawX = (sample[0] - active.last[0]) * surface.width
+    const rawY = (sample[1] - active.last[1]) * surface.height
+    const elapsed = event.timeStamp - active.time
+    const moved = rawX !== 0 || rawY !== 0
+    const speed = active.motion || active.adjustSpeed
+      ? clamp(Math.hypot(rawX, rawY) / (elapsed > 0 ? elapsed : 16) / 2)
+      : 0
+    active.time = event.timeStamp
+
+    let motion = active.motion
+    if (motion) {
+      const angles = released ? motion : orientation(event, active.pen)
+      motion = { tilt: angles.tilt, azimuth: angles.azimuth, speed: moved ? speed : motion.speed }
+    }
+    if (!moved && sample[2] === active.last[2] && motion?.tilt === active.motion?.tilt && motion?.azimuth === active.motion?.azimuth) return
+    if (active.spray) active.spray.since = undefined
+
+    let previous = active.filtered
+    if (active.strength) {
+      const rawDistance = active.sharp && moved ? Math.hypot(rawX, rawY) : 0
+      if (rawDistance) {
+        const direction: [number, number] = [rawX / rawDistance, rawY / rawDistance]
+        const past = active.direction
+        if (past && past[0] * direction[0] + past[1] * direction[1] < 0.5 && previous !== active.last) {
+          // Anchor the turn before smoothing resumes on the new segment.
+          previous = active.last
+          this.#drawSample(previous, active.motion)
+        }
+        active.direction = direction
+      }
+
+      // Spatially bound the lag so a fast drag cannot leave a long trailing line.
+      const { smoothing, lag } = stabilization[active.mode]
+      const strength = active.adjustSpeed ? active.strength * (1.25 - speed) : active.strength
+      const dx = sample[0] - previous[0], dy = sample[1] - previous[1]
+      const distance = Math.hypot(dx * surface.width, dy * surface.height)
+      const mix = Math.max(1 / (1 + smoothing * strength), 1 - lag * strength / (distance || 1))
+      active.filtered = [previous[0] + dx * mix, previous[1] + dy * mix, sample[2]]
+    } else {
+      active.filtered = sample
+    }
+    active.last = sample
+    active.motion = motion
+    this.#drawSample(active.filtered, motion)
   }
 
   #down = (event: PointerEvent): void => {
@@ -187,11 +286,21 @@ export class Input {
     const brush = this.brush()
     if (!brush) return
 
-    const usePressure = event.pointerType === 'pen' && (brush.brush?.pressure ?? brush.tool === 'pen')
+    const detail = brush.brush?.detail
+    const pen = event.pointerType === 'pen'
+    const usePressure = pen && supportsPressure(brush)
     const sample = this.#sample(event, this.bounds(), usePressure ? penPressure(event.pressure) : 0.5)
-    if (!sample || !this.drawing.begin(brush, sample)) return
+    if (!sample) return
+    const motion = usesMotion(detail) ? { ...orientation(event, pen), speed: 0 } : undefined
+    if (!(motion ? this.drawing.begin(brush, sample, motion) : this.drawing.begin(brush, sample))) return
 
-    this.#active = { id: event.pointerId, usePressure, last: sample, filtered: sample, strength: this.stabilization() / 100 }
+    const active: ActivePointer = {
+      id: event.pointerId, pen, usePressure, last: sample, filtered: sample, strength: clamp(this.stabilization() / 100),
+      sharp: !!detail?.sharp, adjustSpeed: !!detail?.adjustSpeed, mode: detail?.stabilizationMode ?? detailDefaults.stabilizationMode,
+      time: event.timeStamp, motion,
+      ...(detail?.continuous && { spray: {} }),
+    }
+    this.#active = active
     event.preventDefault()
     try {
       this.canvas.setPointerCapture(event.pointerId)
@@ -200,6 +309,7 @@ export class Input {
     }
     this.started?.()
     this.canvas.focus({ preventScroll: true })
+    this.#scheduleSpray(active)
   }
 
   #move = (event: PointerEvent): void => {
@@ -221,7 +331,7 @@ export class Input {
   #up = (event: PointerEvent): void => {
     const active = this.#active
     if (active?.id !== event.pointerId) return
-    this.#append(active, event, this.bounds(), active.last[2])
+    this.#append(active, event, this.bounds(), active.last[2], true)
     this.finish()
   }
 

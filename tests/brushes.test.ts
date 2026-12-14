@@ -5,7 +5,7 @@ import { Drawing } from '../src/core/drawing.js'
 
 const center: Sample = [0.5, 0.5, 0.5]
 const pen = { tool: 'pen', size: 20, color: '#123456' } as const
-const settings: Omit<BrushSettings, 'tip'> = {
+const settings: Omit<BrushSettings, 'tip' | 'textureTip' | 'dualTip' | 'extraTips'> = {
   opacity: 100, flow: 100, hardness: 100, spacing: 50, angle: 0, roundness: 100, pressure: true,
 }
 

@@ -1,5 +1,6 @@
 import { maxOperations, maxSamples, sizes, surface } from '../contract.js'
 import type { AreaFill, BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
+import { cloneDetail, inRange, readDetail, readMotion } from './detail.js'
 
 const maxTipBytes = 4 * 1024 * 1024
 const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -8,11 +9,33 @@ function maskKey(tip: BrushTip) {
   return tip.width + ':' + tip.alpha
 }
 
+const tipFields = ['tip', 'textureTip', 'dualTip'] as const
+const maxExtraTips = 15
+
+function brushMasks(brush: BrushSettings): (BrushTip | undefined)[] {
+  return [brush.tip, brush.textureTip, brush.dualTip, ...(brush.extraTips ?? [])]
+}
+
 export class TipBudget {
   readonly #masks = new Map<string, { alpha: string, count: number }>()
   #bytes = 0
 
-  add(tip: BrushTip | undefined): boolean {
+  addBrush(brush: BrushSettings | undefined): boolean {
+    if (!brush) return true
+    const masks = brushMasks(brush)
+    for (let index = 0; index < masks.length; index++) {
+      if (this.#add(masks[index])) continue
+      for (let previous = 0; previous < index; previous++) this.#delete(masks[previous])
+      return false
+    }
+    return true
+  }
+
+  deleteBrush(brush: BrushSettings | undefined): void {
+    if (brush) for (const mask of brushMasks(brush)) this.#delete(mask)
+  }
+
+  #add(tip: BrushTip | undefined): boolean {
     if (!tip) return true
     const existing = this.#masks.get(maskKey(tip))
     if (existing) {
@@ -28,7 +51,7 @@ export class TipBudget {
     return true
   }
 
-  delete(tip: BrushTip | undefined): void {
+  #delete(tip: BrushTip | undefined): void {
     if (!tip) return
     const mask = this.#masks.get(maskKey(tip))
     if (!mask) return
@@ -52,6 +75,8 @@ export interface PackedStroke extends Brush {
   fill?: true
   type: 'stroke'
   samples: Float32Array
+  /** Optional tilt, speed and azimuth triples at matching sample offsets. */
+  motion?: Float32Array
   used: number
   pressureSensitive: boolean
 }
@@ -69,10 +94,6 @@ export function hexColor(value: unknown): string | undefined {
   }
 }
 
-function inRange(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
-}
-
 function readTip(value: unknown): BrushTip | undefined {
   if (!isRecord(value)) return
   const { width, height, alpha } = value
@@ -88,21 +109,45 @@ function readTip(value: unknown): BrushTip | undefined {
   return { width, height, alpha }
 }
 
+function resolveTip(value: unknown, table?: BrushTip[]): BrushTip | undefined {
+  if (!table) return readTip(value)
+  if (inRange(value, 0, table.length - 1) && Number.isInteger(value)) return table[value]
+}
+
 function readSettings(value: unknown, table?: BrushTip[]): BrushSettings | undefined {
   if (!isRecord(value)) return
-  const { opacity, flow, hardness, spacing, roundness, angle, pressure, tip: sourceTip } = value
+  const { opacity, flow, hardness, spacing, roundness, angle, pressure, seed } = value
   if (!inRange(opacity, 1, 100) || !inRange(flow, 1, 100) || !inRange(hardness, 0, 100)
     || !inRange(spacing, 1, 500) || !inRange(roundness, 1, 100) || !inRange(angle, -180, 180)
     || typeof pressure !== 'boolean') return
-  let tip: BrushTip | undefined
-  if (sourceTip !== undefined) {
-    if (table) {
-      if (!inRange(sourceTip, 0, table.length - 1) || !Number.isInteger(sourceTip)) return
-      tip = table[sourceTip]
-    } else tip = readTip(sourceTip)
-    if (!tip) return
+  const settings: BrushSettings = { opacity, flow, hardness, spacing, roundness, angle, pressure }
+  if (seed !== undefined) {
+    if (!inRange(seed, 0, 0xffffffff) || !Number.isInteger(seed)) return
+    settings.seed = seed
   }
-  return { opacity, flow, hardness, spacing, roundness, angle, pressure, ...(tip && { tip }) }
+  if (value.detail !== undefined) {
+    const detail = readDetail(value.detail)
+    if (!detail) return
+    settings.detail = detail
+  }
+  for (const field of tipFields) {
+    const source = value[field]
+    if (source === undefined) continue
+    const tip = resolveTip(source, table)
+    if (!tip) return
+    settings[field] = tip
+  }
+  const { extraTips } = value
+  if (extraTips !== undefined) {
+    if (!settings.tip || !Array.isArray(extraTips) || !extraTips.length || extraTips.length > maxExtraTips) return
+    settings.extraTips = []
+    for (const source of extraTips) {
+      const tip = resolveTip(source, table)
+      if (!tip) return
+      settings.extraTips.push(tip)
+    }
+  }
+  return settings
 }
 
 export function readBrush(tool: unknown, size: unknown, value: unknown, studio?: unknown, table?: BrushTip[]): Brush | undefined {
@@ -118,7 +163,12 @@ export function readBrush(tool: unknown, size: unknown, value: unknown, studio?:
 }
 
 export function supportsPressure(brush: Brush): boolean {
-  return brush.brush?.pressure ?? brush.tool === 'pen'
+  const settings = brush.brush
+  return settings ? settings.pressure || !!(settings.detail?.opacityPressure || settings.detail?.densityPressure) : brush.tool === 'pen'
+}
+
+export function hasAdvancedStroke({ brush, motion }: PackedStroke): boolean {
+  return !!(brush?.detail || brush?.textureTip || brush?.dualTip || brush?.extraTips || brush?.seed !== undefined || motion)
 }
 
 export function variesPressure(min: number, max: number): boolean {
@@ -149,6 +199,7 @@ function readStroke(value: Record<string, unknown>, remainingSamples: number, ta
   if (count > remainingSamples) throw new RangeError('Sketchlet document exceeds the sample limit')
 
   const samples = new Float32Array(count * 3)
+  const motion = value.motion === undefined ? undefined : readMotion(value.motion, samples.length)
   let min = 1
   let max = 0
   for (let index = 0; index < count; index++) {
@@ -173,6 +224,7 @@ function readStroke(value: Record<string, unknown>, remainingSamples: number, ta
     type: 'stroke',
     ...brush,
     samples,
+    ...(motion && { motion }),
     used: samples.length,
     pressureSensitive: supportsPressure(brush) && variesPressure(min, max),
   }
@@ -207,15 +259,17 @@ export function readDocument(value: unknown): {
   brushCount: number
   fillCount: number
   areaCount: number
+  advancedCount: number
   tips: TipBudget
 } {
-  if (!isRecord(value) || (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4) || value.width !== surface.width
-    || value.height !== surface.height) {
+  if (!isRecord(value) || !inRange(value.version, 1, 5) || !Number.isInteger(value.version)
+    || value.width !== surface.width || value.height !== surface.height) {
     throw new TypeError('Invalid Sketchlet document version or dimensions')
   }
   const table: BrushTip[] = []
   if (value.tips !== undefined) {
-    if (value.version === 1 || !Array.isArray(value.tips) || value.tips.length > maxOperations) {
+    const tipLimit = value.version === 5 ? maxOperations * (tipFields.length + maxExtraTips) : maxOperations
+    if (value.version === 1 || !Array.isArray(value.tips) || value.tips.length > tipLimit) {
       throw new TypeError('Invalid Sketchlet brush tip table')
     }
     let bytes = 0
@@ -240,6 +294,7 @@ export function readDocument(value: unknown): {
   let brushCount = 0
   let fillCount = 0
   let areaCount = 0
+  let advancedCount = 0
   const tips = new TipBudget()
   for (let index = 0; index < count; index++) {
     const entry: unknown = source[index]
@@ -250,6 +305,10 @@ export function readDocument(value: unknown): {
           throw new TypeError('Studio brushes require a Sketchlet version 2 document')
         }
         const stroke = readStroke(entry, maxSamples - sampleCount, table)
+        if (hasAdvancedStroke(stroke)) {
+          if (value.version < 5) throw new TypeError('Advanced strokes require a Sketchlet version 5 document')
+          advancedCount++
+        }
         if (entry.fill !== undefined) {
           if (value.version < 3 || entry.fill !== true || stroke.tool !== 'pen' || stroke.used < 9
             || !stroke.brush || stroke.brush.tip) throw new TypeError('Invalid Sketchlet filled path')
@@ -257,14 +316,14 @@ export function readDocument(value: unknown): {
           fillCount++
         }
         if (stroke.brush) brushCount++
-        if (!tips.add(stroke.brush?.tip)) throw new RangeError('Sketchlet document exceeds the brush tip data limit')
+        if (!tips.addBrush(stroke.brush)) throw new RangeError('Sketchlet document exceeds the brush tip data limit')
         operations.push(stroke)
         sampleCount += stroke.used / 3
         if (stroke.tool === 'pen') penCount++
         break
       }
       case 'fill': {
-        if (value.version !== 4) throw new TypeError('Area fill requires a Sketchlet version 4 document')
+        if (value.version < 4) throw new TypeError('Area fill requires a Sketchlet version 4 document')
         const area = readArea(entry, maxSamples - sampleCount)
         operations.push(area)
         sampleCount += area.runs.length / 3
@@ -284,7 +343,8 @@ export function readDocument(value: unknown): {
   if (value.version === 2 && brushCount === 0) throw new TypeError('Sketchlet version 2 requires a studio brush stroke')
   if (value.version === 3 && !fillCount) throw new TypeError('Sketchlet version 3 requires a filled path')
   if (value.version === 4 && !areaCount) throw new TypeError('Sketchlet version 4 requires an area fill')
-  return { operations, sampleCount, penCount, brushCount, fillCount, areaCount, tips }
+  if (value.version === 5 && !advancedCount) throw new TypeError('Sketchlet version 5 requires an advanced brush stroke')
+  return { operations, sampleCount, penCount, brushCount, fillCount, areaCount, advancedCount, tips }
 }
 
 export class TipTable {
@@ -305,13 +365,27 @@ export function snapshot(operation: PackedOperation, table: TipTable): Operation
   if (operation.type === 'clear') return { type: 'clear' }
 
   if (operation.type === 'fill') return { ...operation, runs: Array.from(operation.runs) }
-  const { tool, size, color, brush, samples, used } = operation
+  const { tool, size, color, brush, samples, used, motion } = operation
   const points: Sample[] = []
   for (let offset = 0; offset < used; offset += 3) {
     points.push([samples[offset], samples[offset + 1], samples[offset + 2]])
   }
-  const stroke = { type: 'stroke' as const, tool, size, color, samples: points, ...(operation.fill && { fill: true as const }) }
+  const stroke = {
+    type: 'stroke' as const, tool, size, color, samples: points,
+    ...(operation.fill && { fill: true as const }),
+    ...(motion && { motion: Array.from(motion.subarray(0, used)) }),
+  }
   if (!brush) return stroke
-  const { tip, ...settings } = brush
-  return { ...stroke, brush: tip ? { ...settings, tip: table.index(tip) } : settings }
+  const { tip, textureTip, dualTip, extraTips, detail, ...settings } = brush
+  return {
+    ...stroke,
+    brush: {
+      ...settings,
+      ...(detail && { detail: cloneDetail(detail) }),
+      ...(tip && { tip: table.index(tip) }),
+      ...(textureTip && { textureTip: table.index(textureTip) }),
+      ...(dualTip && { dualTip: table.index(dualTip) }),
+      ...(extraTips && { extraTips: extraTips.map(tip => table.index(tip)) }),
+    },
+  }
 }
