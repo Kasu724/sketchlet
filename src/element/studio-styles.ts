@@ -42,7 +42,7 @@ canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio
 canvas:focus-visible { outline-offset:2px }
 .notice { position:absolute; top:14px; padding:6px 14px; background:#202127ed; border-radius:4px; pointer-events:none }
 .dock, .floating { flex:none; background:var(--base) }
-.dock:empty, [data-panels=hide] .dock, [data-panels=hide] .floating { display:none }
+.dock:empty { display:none }
 .dock.right { border-left:1px solid var(--line) }
 .panel { background:var(--surface); border-bottom:2px solid var(--line); overflow:hidden }
 .floating { z-index:5; border:1px solid #1a1b1d; border-radius:4px; box-shadow:0 6px 24px #0005 }

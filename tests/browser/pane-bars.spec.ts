@@ -161,7 +161,8 @@ test('narrow tools strip can collapse and resize independently of the panel over
   await collapse(tools).click()
   await expect(tools.locator('.rail')).toBeHidden()
   await collapse(tools).click()
-  await tools.getByRole('button', { name: 'Toggle panels' }).click()
+  await tools.getByRole('button', { name: 'Pen', exact: true }).click()
+  await expect(root.getByRole('button', { name: 'G-pen' })).toBeVisible()
   const dock = root.locator('.left')
   expect((await box(dock)).x).toBe((await box(tools)).width)
   await collapse(dock).click()
@@ -169,3 +170,27 @@ test('narrow tools strip can collapse and resize independently of the panel over
   await collapse(dock).click()
   await expect(dock.locator('.pane-body')).toBeVisible()
 })
+
+// Inspect the rasterized marks, since equal CSS widths can round differently.
+for (const scale of [1.25, 1.5]) {
+  test.describe('pane grips at ' + scale + 'x', () => {
+    test.use({ deviceScaleFactor: scale })
+    test('three equal strokes with equal gaps on both panes', async ({ page }) => {
+      const root = workspace(page)
+      for (const pane of [root.locator('.dock.left'), root.locator('.tools-pane')]) {
+        const image = await grip(pane).screenshot()
+        const marks = await page.evaluate(async png => {
+          const icon = new Image()
+          icon.src = 'data:image/png;base64,' + png
+          await icon.decode()
+          const ctx = document.createElement('canvas').getContext('2d')!
+          ctx.drawImage(icon, 0, 0)
+          const row = ctx.getImageData(0, Math.floor(icon.height / 2), icon.width, 1).data
+          const pixels = Array.from(row).filter((_, i) => i % 4 === 0)
+          return pixels.map(red => red > 100 ? '#' : ' ').join('').trim()
+        }, image.toString('base64'))
+        expect(marks).toMatch(/^(#+)( +)\1\2\1$/)
+      }
+    })
+  })
+}

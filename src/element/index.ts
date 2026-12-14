@@ -2,6 +2,7 @@ import { palette, sizes, type ChangeDetail, type ExportOptions, type SketchletCa
 import { Drawing } from '../core/drawing.js'
 import { hexColor } from '../core/model.js'
 import { Input } from '../core/input.js'
+import { alignGrips } from './pane-bar.js'
 import { Navigation } from './navigation.js'
 import { studio } from './studio.js'
 import { createView } from './view.js'
@@ -40,7 +41,9 @@ export function createElementClass(): CustomElementConstructor {
         size: this.tool === 'pen' ? this.penSize : this.eraserSize,
       }
     }, () => this.#changed('stroke'), () => this.#sync(), () => this.#navigation.bounds(),
-    () => this.#studio?.stabilization() ?? 0)
+    () => this.#studio?.stabilization() ?? 0, ratio => {
+      if (this.#studio) alignGrips(this.shadowRoot!, ratio)
+    })
 
     connectedCallback() {
       this.#sync()

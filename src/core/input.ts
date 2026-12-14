@@ -59,6 +59,7 @@ export class Input {
     private readonly started?: () => void,
     private readonly bounds: () => Coordinates = () => defaultBounds(canvas),
     private readonly stabilization: () => number = () => 0,
+    private readonly resolutionChanged?: (ratio: number) => void,
   ) {}
 
   connect(): void {
@@ -134,7 +135,9 @@ export class Input {
 
   #watchResolution(): void {
     this.#resolution?.removeEventListener('change', this.#resolutionChanged)
-    this.#resolution = this.#view?.matchMedia?.('(resolution: ' + pixelRatio(this.#view) + 'dppx)')
+    const ratio = pixelRatio(this.#view)
+    this.resolutionChanged?.(ratio)
+    this.#resolution = this.#view?.matchMedia?.('(resolution: ' + ratio + 'dppx)')
     this.#resolution?.addEventListener('change', this.#resolutionChanged)
   }
 

@@ -7,7 +7,7 @@ import { figureTools, figureStyles, type CommitFigure } from './figures.js'
 import { toolRail, railStyles } from './rail.js'
 import { brushPanels, presetStyles } from './brushes.js'
 import { enhanceSliders } from './sliders.js'
-import { panels, panelStyles } from './panels.js'
+import { panels, panelStyles, type Panel } from './panels.js'
 import { studioStyles } from './studio-styles.js'
 
 const paths = {
@@ -25,7 +25,6 @@ const paths = {
   resetRotation: 'M6 5a9 9 0 1 0 12 0M12 2v4M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
   fill: 'm3 12 9-9 8 8-9 9zM4 12h15M5 2l8 8M20 15q-5 7 0 7t0-7',
   figure: 'M3 8V4h14v10h-4M3 8v6h4M6 21 21 6M14 18a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
-  panels: 'M3 4h18v16H3zM10 4v16M3 11h7',
   settings: 'M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4',
   size: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   in: 'M5 12h14M12 5v14',
@@ -44,8 +43,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <aside class="dock left"></aside>
       <aside class="tools-pane" data-side="left">
       <div class="rail" role="group" aria-label="Tools">
-        ${button('panels', 'Toggle panels')}
-        <hr>
         ${button('zoom', 'Zoom', '(Z) · Drag left or right')}${button('hand', 'Pan', '(H)')}${button('rotate', 'Rotate', '(R)')}
         <hr>
         ${button('pen', 'Pen', '(B)')}${button('eraser', 'Eraser', '(E)')}${button('picker', 'Eyedropper', '(I)')}
@@ -113,13 +110,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   control('close').onclick = () => dialog.close()
 
   function focus() { canvas.focus({ preventScroll: true }) }
-  function toggle(show?: boolean) {
-    const narrow = workspace.clientWidth < 720
-    if (show ?? !get('.panel').closest<HTMLElement>('.pane')!.getClientRects().length) workspace.dataset.panels = 'show'
-    else workspace.dataset.panels = 'hide'
-    if (narrow && !show && workspace.dataset.panels === 'hide') focus()
-  }
-  control('panels').onclick = () => toggle()
   const shortcut = (event: KeyboardEvent) => {
     if (event.target === canvas && !host.disabled && event.key === '?' && !event.ctrlKey && !event.metaKey) {
       event.preventDefault()
@@ -128,8 +118,12 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   }
   workspace.addEventListener('keydown', shortcut)
   control('layout').onclick = () => { cancel(); windows.reset(); rail.reset(); delete workspace.dataset.panels }
+  function openPanel(panel: Panel) {
+    workspace.dataset.panels = 'show'
+    windows.reveal(panel)
+  }
   for (const [key, panel] of [['color', colors], ['size', brushes.size], ['settings', properties]] as const) {
-    control(key).onclick = () => { toggle(true); windows.reveal(panel) }
+    control(key).onclick = () => openPanel(panel)
   }
   function dismiss() {
     if (workspace.clientWidth < 720) delete workspace.dataset.panels
@@ -138,8 +132,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   for (const mode of modes) {
     control(mode).onclick = () => {
       nav.select(mode)
-      if (mode === 'pen' || mode === 'eraser') windows.reveal(subtools)
-      if (mode === 'figure' || mode === 'fill') { toggle(true); windows.reveal(subtools) }
+      if (mode === 'figure' || mode === 'fill' || mode === 'pen' || mode === 'eraser') openPanel(subtools)
       else dismiss()
       focus()
     }

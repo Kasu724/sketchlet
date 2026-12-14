@@ -1,3 +1,14 @@
+// Round both dimensions to device pixels. At fractional scaling a repeating
+// CSS gradient can otherwise rasterize adjacent lines at different weights.
+export function alignGrips(root: ParentNode, ratio: number) {
+  const step = Math.max(2, Math.round(3 * ratio)) / ratio
+  const weight = Math.max(1, Math.round(ratio)) / ratio
+  for (const path of root.querySelectorAll<SVGPathElement>('.pane-grip path')) {
+    path.setAttribute('d', `M${6 - step} 0v12M6 0v12M${6 + step} 0v12`)
+    path.style.strokeWidth = String(weight)
+  }
+}
+
 // The center is a move target. The controls own their pointer sequences
 // so that an expand click or a width adjustment can never start docking.
 export function paneBar(pane: HTMLElement, name: string, resizeBy: (dx: number) => void) {
@@ -7,7 +18,10 @@ export function paneBar(pane: HTMLElement, name: string, resizeBy: (dx: number) 
   bar.title = 'Drag entire ' + name
   bar.innerHTML = `<button type="button" class="pane-collapse">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m7 4-4 4 4 4m5-8-4 4 4 4"/></svg>
-  </button><div class="pane-grip" role="separator" aria-orientation="vertical" tabindex="0"></div>`
+  </button><div class="pane-grip" role="separator" aria-orientation="vertical" tabindex="0">
+    <svg aria-hidden="true"><path/></svg>
+  </div>`
+  alignGrips(bar, pane.ownerDocument.defaultView?.devicePixelRatio || 1)
   pane.prepend(bar)
   const toggle = bar.querySelector('button')!
   const grip = bar.querySelector<HTMLElement>('.pane-grip')!
@@ -51,10 +65,7 @@ export const paneBarStyles = `
 .pane-collapse svg { width:14px; height:14px; stroke-width:1.3; pointer-events:none }
 .pane-grip { cursor:ew-resize; touch-action:none }
 .pane-grip:hover, .pane-grip:focus-visible { background:#ffffff18; color:white }
-.pane-grip::before {
-  content:""; width:7px; height:12px; pointer-events:none;
-  background:repeating-linear-gradient(to right,currentColor 0 1px,transparent 1px 3px)
-}
+.pane-grip svg { width:12px; height:12px; pointer-events:none; stroke-linecap:butt; shape-rendering:crispEdges }
 [data-collapsed] .pane-collapse svg { transform:scaleX(-1) }
 :is(.dock.right,.tools-pane[data-side=right]) .pane-collapse { transform:scaleX(-1) }
 .workspace [data-collapsed] { width:24px }

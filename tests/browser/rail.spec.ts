@@ -54,34 +54,41 @@ test('rail drags insert tools within and across sections without activating thei
 
 test('rail drags make sections at dividers and ends, and discard empty sections', async ({ page }) => {
   const initial = await order(page)
+  expect(initial).toEqual([
+    'zoom', 'hand', 'rotate', '|',
+    'pen', 'eraser', 'picker', 'fill', 'figure', '|',
+    'settings', 'size', 'color',
+  ])
   const dividers = rail(page).locator('hr')
+  const withoutZoom = initial.slice(1)
 
-  await hold(page, 'panels')
-  await move(page, tool(page, 'pen'), 4)
-  await page.mouse.up()
-  const expected = initial.slice(2)
-  expected.splice(expected.indexOf('pen'), 0, 'panels')
-  expect(await order(page)).toEqual(expected)
-
-  await hold(page, 'panels')
+  await hold(page, 'zoom')
   await move(page, dividers.first(), .5)
   await expect(indicator(page)).toHaveAttribute('data-section', '')
   await page.mouse.up()
-  expected.splice(expected.indexOf('panels'), 1)
-  expected.splice(expected.indexOf('|'), 0, '|', 'panels')
-  expect(await order(page)).toEqual(expected)
+  const atDivider = [...withoutZoom]
+  atDivider.splice(atDivider.indexOf('|'), 0, '|', 'zoom')
+  expect(await order(page)).toEqual(atDivider)
 
-  await hold(page, 'panels')
-  await move(page, tool(page, expected[0]), -2)
+  await hold(page, 'zoom')
+  await move(page, tool(page, 'pen'), 4)
+  await expect(indicator(page)).not.toHaveAttribute('data-section', '')
+  await page.mouse.up()
+  const withDrawingTools = [...withoutZoom]
+  withDrawingTools.splice(withDrawingTools.indexOf('pen'), 0, 'zoom')
+  expect(await order(page)).toEqual(withDrawingTools)
+
+  await hold(page, 'zoom')
+  await move(page, tool(page, 'hand'), -2)
   await expect(indicator(page)).toHaveAttribute('data-section', '')
   await page.mouse.up()
-  expect(await order(page)).toEqual(initial)
+  expect(await order(page)).toEqual(['zoom', '|', ...withoutZoom])
 
-  await hold(page, 'panels')
-  await move(page, tool(page, initial[initial.length - 1]), 37)
+  await hold(page, 'zoom')
+  await move(page, tool(page, 'color'), 37)
   await expect(indicator(page)).toHaveAttribute('data-section', '')
   await page.mouse.up()
-  expect(await order(page)).toEqual([...initial.slice(2), '|', 'panels'])
+  expect(await order(page)).toEqual([...withoutZoom, '|', 'zoom'])
 })
 
 test('rail supports keyboard rearrangement and Escape cancels a drag', async ({ page }) => {
