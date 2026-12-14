@@ -50,17 +50,52 @@ function settingsDatabase(db: DatabaseSync) {
 
 const materialPath = '.:12:69:sample:data:material_0.layer'
 
-function useMaterial(db: DatabaseSync) {
-  const path = Buffer.from(materialPath, 'utf16le')
-  const reference = Buffer.alloc(36 + path.length)
+function materialReference(...paths: string[]): Buffer {
+  const reference = Buffer.alloc(8)
   reference.writeUInt32BE(8, 0)
-  reference.writeUInt32BE(1, 4)
-  reference.writeUInt32BE(28 + path.length, 8)
-  reference.writeUInt32BE(path.length, 12)
-  path.copy(reference, 16)
-  reference.writeUInt32BE(2, 16 + path.length)
-  reference.writeUInt32BE(1, 24 + path.length)
-  db.prepare('UPDATE Variant SET BrushUsePatternImage = 1, BrushPatternImageArray = ? WHERE VariantID = 2').run(reference)
+  reference.writeUInt32BE(paths.length, 4)
+  return Buffer.concat([reference, ...paths.map((name) => {
+    const path = Buffer.from(name, 'utf16le')
+    const item = Buffer.alloc(28 + path.length)
+    item.writeUInt32BE(item.length, 0)
+    item.writeUInt32BE(path.length, 4)
+    path.copy(item, 8)
+    item.writeUInt32BE(2, 8 + path.length)
+    item.writeUInt32BE(1, 16 + path.length)
+    return item
+  })])
+}
+
+function useMaterial(db: DatabaseSync, ...paths: string[]) {
+  db.prepare('UPDATE Variant SET BrushUsePatternImage = 1, BrushPatternImageArray = ? WHERE VariantID = 2')
+    .run(materialReference(...(paths.length ? paths : [materialPath])))
+}
+
+function addSettings(db: DatabaseSync, settings: Record<string, number | Buffer>): void {
+  for (const [column, value] of Object.entries(settings)) {
+    db.exec(`ALTER TABLE Variant ADD COLUMN ${column} ${typeof value === 'number' ? 'REAL' : 'BLOB'}`)
+    db.prepare(`UPDATE Variant SET ${column} = ? WHERE VariantID = 2`).run(value)
+  }
+}
+
+function effector(flags: number, minimums: number[], points: [number, number][] = []): Buffer {
+  const curveLength = points.length ? 12 + 16 * points.length : 0
+  const blob = Buffer.alloc(44 + curveLength)
+  blob.writeUInt32BE(44, 0)
+  blob.writeUInt32BE(0xf0, 4)
+  blob.writeUInt32BE(flags, 8)
+  minimums.forEach((value, index) => blob.writeInt32BE(value, 12 + 4 * index))
+  blob.writeUInt32BE(curveLength, 32)
+  if (curveLength) {
+    blob.writeUInt32BE(12, 44)
+    blob.writeUInt32BE(points.length, 48)
+    blob.writeUInt32BE(16, 52)
+    points.forEach(([x, y], index) => {
+      blob.writeDoubleBE(x, 56 + 16 * index)
+      blob.writeDoubleBE(y, 64 + 16 * index)
+    })
+  }
+  return blob
 }
 
 function tarHeader(name: string, size: number): Buffer {
@@ -107,6 +142,51 @@ describe('Clip Studio Paint brush import', () => {
     }])
   })
 
+  it('resamples size pressure and imports sparse ink, tip, spray and correction settings', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      db.prepare('UPDATE Variant SET BrushSize = 40, BrushSizeEffector = ? WHERE VariantID = 2')
+        .run(effector(0xf0, [15, 80, 75, 95], [[0, 0.125], [0.5, 0.75], [1, 1]]))
+      addSettings(db, {
+        BrushAtLeast1Pixel: 1, BrushSizeSyncViewScale: 1, BrushOpacityEffector: effector(0x90, [40, 0, 0, 80]),
+        BrushFlowEffector: effector(0x10, [50]), BrushIntervalEffector: effector(0x80, [0, 0, 0, 70]),
+        CompositeMode: 2, AntiAlias: 3, BrushAdjustFlowByInterval: 1,
+        BrushRotationEffector: 0x83, BrushRotationRandomScale: 25, BrushRibbon: 1, BrushContinuousPlot: 1,
+        BrushUseSpray: 1, BrushSpraySize: 10, BrushSprayDensity: 99.2, BrushSprayBias: 40,
+        BrushRotationInSpray: 15, BrushRotationEffectorInSpray: 0x81, BrushRotationRandomInSpray: 50,
+        Stickness: 72, BrushUseRevision: 1, BrushRevision: 26, BrushSharpenCorner: 1, FlickerReductionBySpeed: 1,
+        BrushUseWaterColor: 1, BrushMixColor: 46, BrushMixAlpha: 50, BrushMixColorExtension: 70,
+        BrushUseWaterEdge: 1, BrushWaterEdgeRadius: 6, BrushWaterEdgeAlphaPower: 75,
+      })
+    })
+    await expect(readSut(data, 'Detailed brush')).resolves.toMatchObject([{
+      name: '鉛筆', size: 40, angle: -45, stabilization: 72, pressure: true,
+      detail: {
+        pressureCurve: [12.5, 43.75, 75, 87.5, 100], minSize: 15, minPixel: true, screenSize: true,
+        sizeTilt: 20, sizeSpeed: 25, sizeRandom: 5, opacityPressure: 60, opacityRandom: 20,
+        densityPressure: 50, gapRandom: 30, blend: 'multiply', aa: 'strong', densityGap: true,
+        angleMode: 'direction', angleRandom: 45, ribbon: true, continuous: true,
+        spray: true, particleSize: 25, particles: 32, deviation: 30, particleAngle: 90,
+        postCorrection: 26, sharp: true, adjustSpeed: true,
+        mixing: 'blend', paint: 46, paintDensity: 50, stretch: 70, edge: 6, edgeOpacity: 75,
+      },
+      importNotes: expect.arrayContaining(['CSP color mixing is approximated.']),
+    }])
+  })
+
+  it('keeps a malformed curve from corrupting the remaining brush settings', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      const malformed = effector(0x10, [35], [[0, 0], [1, 1]])
+      malformed.writeUInt32BE(10_000, 48)
+      db.prepare('UPDATE Variant SET BrushSizeEffector = ? WHERE VariantID = 2').run(malformed)
+    })
+    const [brush] = await readSut(data, 'Damaged curve')
+    expect(brush).toMatchObject({ size: 24.5, pressure: true, detail: { minSize: 35 },
+      importNotes: ['The brush size pressure curve could not be read.'] })
+    expect(brush.detail).not.toHaveProperty('pressureCurve')
+  })
+
   it('passes the referenced material preview to the browser and saves its alpha', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGMQ0Qj4zwAEAAicAYyDuaz9AAAAAElFTkSuQmCC', 'base64')
     const data = databaseFile((db) => {
@@ -146,6 +226,108 @@ describe('Clip Studio Paint brush import', () => {
       useMaterial(db)
     })
     await expect(readSut(data, 'Missing tip')).rejects.toThrow('without an embedded PNG preview')
+  })
+
+  it('imports the available primary, secondary and texture previews from their own references', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGMQ0Qj4zwAEAAicAYyDuaz9AAAAAElFTkSuQmCC', 'base64')
+    const extraPng = Buffer.from(png)
+    extraPng.writeUInt32BE(1, 16)
+    extraPng.writeUInt32BE(2, 20)
+    const extraPath = '.:12:69:extra:data:material_0.layer'
+    const texturePath = '.:12:69:paper:data:material_0.layer'
+    const dualPath = '.:12:69:dual:data:material_0.layer'
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      useMaterial(db, 'missing first tip', materialPath, extraPath)
+      addSettings(db, {
+        BrushPatternReverseHorizontal: 1, BrushPatternOrderType: 3, TextureImage: materialReference(texturePath), TextureForPlot: 1,
+        TextureDensity: 70, TextureScale2: 55, TextureRotate: 350, TextureReverseDensity: 1, TextureCompositeMode: 1,
+        TextureBrightness: -22, TextureContrast: 12, UseDualBrush: 1, DualBrushCompositeMode: 2,
+        DualSize: 60, SyncDualBrushSize: 1, DualRotation: 310, DualVerticalThicknes: 1, DualHardness: 45,
+        DualInterval: 33, DualThickness: 70, DualFlow: 55, DualUsePatternImage: 1, DualPatternImageArray: materialReference(dualPath),
+        DualPatternReverseVertical: 1,
+      })
+      db.exec('CREATE TABLE MaterialFile (OriginalPath TEXT, FileData BLOB)')
+      for (const path of [texturePath, dualPath, materialPath]) {
+        db.prepare('INSERT INTO MaterialFile VALUES (?, ?)').run(path, thumbnailArchive(png))
+      }
+      db.prepare('INSERT INTO MaterialFile VALUES (?, ?)').run(extraPath, thumbnailArchive(extraPng))
+    })
+    const decode = vi.fn().mockResolvedValue({ close: vi.fn() })
+    const scale = vi.fn()
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => ({
+          translate: vi.fn(), scale, drawImage: vi.fn(),
+          getImageData: () => ({ data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 128]) }),
+        }),
+      }),
+    })
+
+    const [brush] = await readSut(data, 'Material brush')
+    expect(brush).toMatchObject({
+      tip: { width: 2, height: 1, alpha: '/4A=' },
+      extraTips: [{ width: 1, height: 2, alpha: '/4A=' }],
+      textureTip: { width: 2, height: 1, alpha: 'AIA=' },
+      dualTip: { width: 2, height: 1, alpha: '/4A=' },
+      detail: {
+        shape: 'material', flipX: true, repeat: 'random', texture: 'material', textureDensity: 70, textureScale: 55,
+        textureAngle: -10, textureMode: 'subtract', textureEach: true, textureInvert: true,
+        textureBrightness: -22, textureContrast: 12, dual: true, dualShape: 'material', dualMode: 'multiply',
+        dualSize: 60, dualHardness: 45, dualSpacing: 33, dualAngle: 40, dualRoundness: 70, dualFlow: 55,
+      },
+    })
+    expect(brush.importNotes).toEqual(expect.arrayContaining([
+      'The brush tips use their embedded previews.', 'Some CSP brush tips could not be loaded.',
+      'The brush texture uses its embedded preview.', 'The secondary brush tip uses its embedded preview.',
+    ]))
+    expect(decode).toHaveBeenCalledTimes(4)
+    expect(scale.mock.calls).toEqual([[1, 1], [1, 1], [1, 1], [1, -1]])
+  })
+
+  it('bounds the number of tips per brush and total source pixels across presets', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGMQ0Qj4zwAEAAicAYyDuaz9AAAAAElFTkSuQmCC', 'base64')
+    png.writeUInt32BE(1000, 16)
+    png.writeUInt32BE(1000, 20)
+    const paths = Array.from({ length: 33 }, (_, index) => `material-${index}`)
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      useMaterial(db, ...paths.slice(0, 17))
+      db.exec("INSERT INTO Node VALUES ('Second', 3, 0)")
+      db.prepare('INSERT INTO Variant (VariantID, BrushSize, BrushUsePatternImage, BrushPatternImageArray) VALUES (3, 25, 1, ?)')
+        .run(materialReference(...paths.slice(17)))
+      db.exec('CREATE TABLE MaterialFile (OriginalPath TEXT, FileData BLOB)')
+      const archive = thumbnailArchive(png)
+      for (const path of paths) db.prepare('INSERT INTO MaterialFile VALUES (?, ?)').run(path, archive)
+    })
+    const decode = vi.fn().mockResolvedValue({ close: vi.fn() })
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => ({
+          translate: vi.fn(), scale: vi.fn(), drawImage: vi.fn(),
+          getImageData: () => ({ data: new Uint8ClampedArray(4 * 256 * 256).fill(128) }),
+        }),
+      }),
+    })
+
+    const [first, second] = await readSut(data, 'Multiple assets')
+    expect(first.extraTips).toHaveLength(15)
+    expect(first.importNotes).toContain('Sketchlet imports up to 16 tips per brush.')
+    expect(second.extraTips).toHaveLength(7)
+    expect(second.importNotes).toContain('Some CSP brush tips exceeded Sketchlet’s file decoding limit.')
+    expect(decode).toHaveBeenCalledTimes(24)
+  })
+
+  it('retains a preset that references an unbundled CSP library tip', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      useMaterial(db, '.:Paint019:library:data:material_0.layer')
+    })
+    await expect(readSut(data, 'Library tip')).resolves.toMatchObject([{
+      importNotes: ['A round tip replaces the CSP library tip missing from this file.'],
+    }])
   })
 
   it('rejects a cycle in a table page tree', async () => {

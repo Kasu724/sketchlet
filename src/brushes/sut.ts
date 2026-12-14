@@ -1,22 +1,31 @@
 import type { BrushPreset, BrushTip } from '../contract.js'
+import { automaticSpacing, clamp, numeric, pixels, readSutDetail, signedAngle, sutDetailFields } from './sut-detail.js'
+import type { SutValue } from './sut-detail.js'
 
 const fileLimit = 32 * 1024 * 1024
 const rowLimit = 1024
 const serialWidths = [0, 1, 2, 3, 4, 6, 8, 8, 0, 0]
 const presetLimit = 64
+const tipLimit = 16
+const referenceLimit = 64
+const materialDecodeLimit = 96
+const materialPixelLimit = 24_000_000
 const utf8 = new TextDecoder('utf-8')
 const utf16le = new TextDecoder('utf-16le')
 const pngMagic = [137, 80, 78, 71, 13, 10, 26, 10]
 
-type Value = number | string | Uint8Array | null
-type Row = Map<string, Value>
+type Row = Map<string, SutValue>
 interface RecordValues {
-  values: Value[]
+  values: SutValue[]
   id: number
 }
 interface Column {
   name: string
   rowId: boolean
+}
+
+class MaterialLimit extends Error {
+  constructor() { super('This file reaches Sketchlet’s brush material decoding limit.') }
 }
 
 function invalid(): never {
@@ -57,7 +66,7 @@ function serialLength(type: number): number {
   return type < 10 ? serialWidths[type] : Math.floor((type - 12) / 2)
 }
 
-function serialValue(type: number, bytes: Uint8Array, decoder: TextDecoder): Value {
+function serialValue(type: number, bytes: Uint8Array, decoder: TextDecoder): SutValue {
   if (type === 0) return null
   if (type >= 12) return type % 2 ? decoder.decode(bytes) : bytes
   if (type === 7) return viewOf(bytes).getFloat64(0)
@@ -198,7 +207,7 @@ class SutDatabase {
         if (headerLength < record.offset || headerLength > payload.length || headerLength > 8192) invalid()
         const fields = new Cursor(payload.subarray(0, headerLength), record.offset)
         record.offset = headerLength
-        const values: Value[] = []
+        const values: SutValue[] = []
         while (fields.offset < headerLength) {
           if (values.length >= 2048) invalid()
           const type = fields.varint()
@@ -237,41 +246,29 @@ class SutDatabase {
   }
 }
 
-function numeric(row: Row, name: string, fallback: number): number {
-  const value = row.get(name)
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
 function text(row: Row, name: string): string {
   const value = row.get(name)
   return typeof value === 'string' ? value : ''
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
-}
-
-function usefulPressure(value: Value | undefined): boolean {
-  if (!(value instanceof Uint8Array) || value.length < 40) return false
+function materialPaths(value: SutValue | undefined): { paths: string[]; count: number } {
+  const paths: string[] = []
+  if (!(value instanceof Uint8Array) || value.length < 8) return { paths, count: 0 }
   const view = viewOf(value)
-  const header = view.getUint32(0)
-  return header >= 40 && header <= value.length && (view.getUint32(8) & 0x10) !== 0 && view.getInt32(12) < 100
-}
-
-function firstTipPath(value: Value | undefined): string {
-  if (value instanceof Uint8Array && value.length >= 16) {
-    const view = viewOf(value)
-    const headerSize = view.getUint32(0)
-    if (view.getUint32(4) > 0 && headerSize >= 8 && headerSize <= value.length - 8) {
-      const itemSize = view.getUint32(headerSize)
-      const pathSize = view.getUint32(headerSize + 4)
-      if (itemSize >= 8 && headerSize + itemSize <= value.length && pathSize > 0 && pathSize % 2 === 0 &&
-        pathSize <= Math.min(itemSize - 8, 4096)) {
-        return utf16le.decode(value.subarray(headerSize + 8, headerSize + 8 + pathSize)).replace(/\0+$/, '')
-      }
+  const count = view.getUint32(4)
+  let offset = view.getUint32(0)
+  if (offset < 8) return { paths, count }
+  for (let item = 0; item < Math.min(count, referenceLimit) && offset <= value.length - 8; item++) {
+    const itemSize = view.getUint32(offset)
+    const pathSize = view.getUint32(offset + 4)
+    if (itemSize < 8 || itemSize > value.length - offset) break
+    if (pathSize > 0 && pathSize % 2 === 0 && pathSize <= Math.min(itemSize - 8, 4096)) {
+      const path = utf16le.decode(value.subarray(offset + 8, offset + 8 + pathSize)).replace(/\0+$/, '')
+      if (path) paths.push(path)
     }
+    offset += itemSize
   }
-  throw new Error('This Clip Studio Paint brush has an unsupported tip reference.')
+  return { paths, count }
 }
 
 function findThumbnail(data: Uint8Array): Uint8Array | undefined {
@@ -292,7 +289,9 @@ function findThumbnail(data: Uint8Array): Uint8Array | undefined {
   }
 }
 
-async function readTip(png: Uint8Array, flipX: boolean, flipY: boolean): Promise<BrushTip> {
+async function readTip(
+  png: Uint8Array, texture: boolean, flipX: boolean, flipY: boolean, reserve: (pixels: number) => void,
+): Promise<BrushTip> {
   if (png.length < 33 || !hasSignature(png, pngMagic) ||
     utf8.decode(png.subarray(12, 16)) !== 'IHDR') {
     throw new Error('The embedded Clip Studio Paint brush tip is not a supported PNG.')
@@ -309,6 +308,7 @@ async function readTip(png: Uint8Array, flipX: boolean, flipY: boolean): Promise
   if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
     throw new Error('This browser cannot decode the embedded Clip Studio Paint brush tip.')
   }
+  reserve(sourceWidth * sourceHeight)
 
   try {
     const image = await createImageBitmap(new Blob([Uint8Array.from(png)], { type: 'image/png' }), {
@@ -330,11 +330,12 @@ async function readTip(png: Uint8Array, flipX: boolean, flipY: boolean): Promise
       image.close()
     }
     const { data } = context.getImageData(0, 0, width, height)
-    const useTransparency = data.some((byte, index) => index % 4 === 3 && byte !== 255)
+    const useTransparency = !texture && data.some((byte, index) => index % 4 === 3 && byte !== 255)
     let alpha = ''
     let hasInk = false
     for (let i = 0; i < data.length; i += 4) {
-      const value = useTransparency ? data[i + 3] : 255 - Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
+      const ink = 255 - (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
+      const value = useTransparency ? data[i + 3] : Math.round(ink * data[i + 3] / 255)
       hasInk ||= value > 0
       alpha += String.fromCharCode(value)
     }
@@ -349,48 +350,163 @@ const nodeFields = ['nodename', 'nodevariantid', 'nodeinitvariantid']
 const variantFields = [
   'variantid', 'brushsize', 'brushsizeunit', 'opacity', 'brushflow', 'brushhardness',
   'brushinterval', 'brushautointervaltype', 'brushthickness', 'brushverticalthicknes',
-  'brushrotation', 'brushsizeeffector', 'brushusepatternimage', 'brushpatternimagearray',
+  'brushrotation', 'brushusepatternimage', 'brushpatternimagearray',
   'brushpatternreversehorizontal', 'brushpatternreversevertical',
+  ...sutDetailFields,
 ]
 
-/** Reads CSP brush settings and, when available, its embedded primary tip thumbnail. */
+/** Reads CSP brush settings and embedded brush tip and texture previews. */
 export async function readSut(data: Uint8Array, name: string): Promise<BrushPreset[]> {
   if (data.byteLength > fileLimit) throw new Error('Clip Studio Paint brush files must be 32 MiB or smaller.')
   const database = new SutDatabase(data)
   const nodes = database.table('node', nodeFields)
   const variants = new Map(database.table('variant', variantFields).map((row) => [row.get('variantid'), row]))
   const brushes: BrushPreset[] = []
-  let materials: Map<string, Value | undefined> | undefined
+  let materials: Map<string, Uint8Array> | undefined
+  let remainingDecodes = materialDecodeLimit
+  let remainingPixels = materialPixelLimit
+  const decoded = new Map<string, BrushTip | Error>()
+  function reserveMaterial(pixels: number): void {
+    if (!remainingDecodes || remainingPixels < pixels) throw new MaterialLimit()
+    remainingDecodes--
+    remainingPixels -= pixels
+  }
+  async function readMaterial(path: string, texture: boolean, flipX: boolean, flipY: boolean): Promise<BrushTip | undefined> {
+    if (!materials) {
+      const thumbnails = new Map<string, Uint8Array>()
+      for (const row of database.table('materialfile', ['originalpath', 'filedata'])) {
+        const archive = row.get('filedata')
+        const thumbnail = archive instanceof Uint8Array && findThumbnail(archive)
+        if (thumbnail) thumbnails.set(text(row, 'originalpath'), thumbnail)
+      }
+      materials = thumbnails
+    }
+    const key = JSON.stringify([path, texture, flipX, flipY])
+    const cached = decoded.get(key)
+    if (cached instanceof Error) throw cached
+    if (cached) return cached
+    const thumbnail = materials.get(path)
+    if (!thumbnail) return
+    try {
+      const tip = await readTip(thumbnail, texture, flipX, flipY, reserveMaterial)
+      decoded.set(key, tip)
+      return tip
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error('The CSP material could not be decoded.')
+      decoded.set(key, failure)
+      throw failure
+    }
+  }
+  async function readMaterials(
+    paths: string[], limit: number, texture = false, flipX = false, flipY = false,
+  ): Promise<{ tips: BrushTip[]; unavailable: boolean; limited: boolean; failure?: Error }> {
+    const tips: BrushTip[] = []
+    let unavailable = false
+    let limited = false
+    let failure: Error | undefined
+    for (const path of paths) {
+      if (tips.length === limit) break
+      try {
+        const tip = await readMaterial(path, texture, flipX, flipY)
+        if (tip) tips.push(tip)
+        else unavailable = true
+      } catch (error) {
+        if (error instanceof MaterialLimit) limited = true
+        else {
+          unavailable = true
+          if (error instanceof Error) failure = error
+        }
+      }
+    }
+    return { tips, unavailable, limited, failure }
+  }
+
   for (const node of nodes) {
-    const id = numeric(node, 'nodevariantid', 0) || numeric(node, 'nodeinitvariantid', 0)
-    const variant = id && variants.get(id)
+    const id = numeric(node, 'nodevariantid', 0)
+    const initialId = numeric(node, 'nodeinitvariantid', 0)
+    const variant = (id && variants.get(id)) || (initialId && variants.get(initialId))
     if (!variant || !Number.isFinite(numeric(variant, 'brushsize', NaN))) continue
     if (brushes.length === presetLimit) throw new Error('This Clip Studio Paint file contains too many brush presets.')
     const autoInterval = numeric(variant, 'brushautointervaltype', 0)
-    const rotation = numeric(variant, 'brushrotation', 0) + (numeric(variant, 'brushverticalthicknes', 0) ? 90 : 0)
+    const vertical = numeric(variant, 'brushverticalthicknes', 0) ? 90 : 0
+    const sprayAngle = numeric(variant, 'brushusespray', 0) ? numeric(variant, 'brushrotationinspray', 0) : 0
+    const rotation = signedAngle(numeric(variant, 'brushrotation', 0)) + vertical + signedAngle(sprayAngle)
     // CSP can store physical size units without a canvas resolution. Use its default 350 dpi.
-    const unit = [1, 350 / 2.54, 350 / 25.4, 350, 350 / 72][numeric(variant, 'brushsizeunit', 0)] ?? 1
+    const unit = numeric(variant, 'brushsizeunit', 0)
+    const sourceSize = Math.max(0.7, pixels(numeric(variant, 'brushsize', 6), unit))
+    const size = clamp(sourceSize, 0.7, 2000)
+    const notes = new Set<string>()
+    if (unit) notes.add('Physical brush size was converted at 350 dpi.')
+    if (autoInterval) notes.add('Automatic CSP brush spacing is approximated.')
+    const { detail, pressureSensitive, stabilization } = readSutDetail(variant, sourceSize, notes)
     const brush: BrushPreset = {
       name: (text(node, 'nodename').trim() || name.trim() || 'Clip Studio Paint brush').slice(0, 128),
-      size: clamp(numeric(variant, 'brushsize', 6) * unit, 0.7, 2000),
+      size,
       opacity: clamp(numeric(variant, 'opacity', 100), 1, 100),
       flow: clamp(numeric(variant, 'brushflow', 100), 1, 100),
       hardness: clamp(numeric(variant, 'brushhardness', 100), 0, 100),
-      spacing: clamp(autoInterval ? ([5, 10, 25][autoInterval - 1] ?? 10) : numeric(variant, 'brushinterval', 10), 1, 500),
+      spacing: clamp(autoInterval ? automaticSpacing(autoInterval) : numeric(variant, 'brushinterval', 10), 1, 500),
       roundness: clamp(numeric(variant, 'brushthickness', 100), 1, 100),
-      angle: ((rotation % 360 + 540) % 360) - 180,
-      pressure: usefulPressure(variant.get('brushsizeeffector')),
+      angle: signedAngle(rotation),
+      pressure: pressureSensitive,
     }
+    if (stabilization !== undefined) brush.stabilization = stabilization
+
     if (numeric(variant, 'brushusepatternimage', 0)) {
-      const path = firstTipPath(variant.get('brushpatternimagearray'))
-      materials ??= new Map(database.table('materialfile', ['originalpath', 'filedata'])
-        .map((row) => [text(row, 'originalpath'), row.get('filedata')]))
-      const archive = materials.get(path)
-      const thumbnail = archive instanceof Uint8Array && findThumbnail(archive)
-      if (!thumbnail) throw new Error('This Clip Studio Paint brush needs a tip material without an embedded PNG preview.')
-      brush.tip = await readTip(thumbnail, Boolean(numeric(variant, 'brushpatternreversehorizontal', 0)),
-        Boolean(numeric(variant, 'brushpatternreversevertical', 0)))
+      const { paths, count } = materialPaths(variant.get('brushpatternimagearray'))
+      if (!paths.length) throw new Error('This Clip Studio Paint brush has an unsupported tip reference.')
+      const { tips: [tip, ...extraTips], unavailable, limited, failure } = await readMaterials(paths, tipLimit)
+      if (tip) {
+        brush.tip = tip
+        if (extraTips.length) brush.extraTips = extraTips
+        detail.shape = 'material'
+        notes.add(extraTips.length ? 'The brush tips use their embedded previews.' : 'The brush tip uses its embedded preview.')
+      } else if (limited) {
+        notes.add('A round tip replaces the CSP brush tips beyond Sketchlet’s file decoding limit.')
+      } else if (paths.some((path) => /^\.:Paint\d+:/i.test(path))) {
+        notes.add('A round tip replaces the CSP library tip missing from this file.')
+      } else {
+        throw failure ?? new Error('This Clip Studio Paint brush needs a tip material without an embedded PNG preview.')
+      }
+      if (tip && (unavailable || paths.length < Math.min(count, referenceLimit))) notes.add('Some CSP brush tips could not be loaded.')
+      if (limited && tip) notes.add('Some CSP brush tips exceeded Sketchlet’s file decoding limit.')
+      if (count > tipLimit) notes.add('Sketchlet imports up to 16 tips per brush.')
+      const flipX = numeric(variant, 'brushpatternreversehorizontal', 0)
+      const flipY = numeric(variant, 'brushpatternreversevertical', 0)
+      if (flipX === 1) detail.flipX = true
+      if (flipY === 1) detail.flipY = true
+      if (flipX > 1 || flipY > 1) notes.add('Random or stroke-based tip flipping could not be reproduced.')
     }
+
+    const texture = materialPaths(variant.get('textureimage'))
+    if (texture.count) {
+      const { tips: [textureTip], limited } = await readMaterials(texture.paths, 1, true)
+      if (textureTip) {
+        brush.textureTip = textureTip
+        detail.texture = 'material'
+        notes.add('The brush texture uses its embedded preview.')
+      } else {
+        notes.add(limited ? 'The CSP texture exceeded Sketchlet’s file decoding limit.' : 'The CSP texture could not be loaded.')
+      }
+    }
+    if (detail.dual && numeric(variant, 'dualusepatternimage', 0)) {
+      const { paths, count } = materialPaths(variant.get('dualpatternimagearray'))
+      const flipX = numeric(variant, 'dualpatternreversehorizontal', 0)
+      const flipY = numeric(variant, 'dualpatternreversevertical', 0)
+      const { tips: [tip], limited } = await readMaterials(paths, 1, false, flipX === 1, flipY === 1)
+      if (tip) {
+        brush.dualTip = tip
+        detail.dualShape = 'material'
+        notes.add('The secondary brush tip uses its embedded preview.')
+      } else {
+        notes.add(limited ? 'The secondary brush tip exceeded Sketchlet’s file decoding limit.' :
+          'A round tip replaces the unavailable secondary CSP brush tip.')
+      }
+      if (count > 1) notes.add('Only one of the CSP secondary brush tips is used.')
+      if (flipX > 1 || flipY > 1) notes.add('Random or stroke-based tip flipping could not be reproduced.')
+    }
+    if (Object.keys(detail).length) brush.detail = detail
+    if (notes.size) brush.importNotes = [...notes]
     brushes.push(brush)
   }
   if (!brushes.length) throw new Error('No supported Clip Studio Paint brush presets were found in this .sut file.')
