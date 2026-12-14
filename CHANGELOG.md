@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-rc.5 · Local candidate
+
+- Made resize grips uniform at fractional display scales. Removed the panel toggle and its divider from the tools strip. On narrow screens, selecting a drawing tool opens its subtools.
+
 ## 0.2.0-rc.4 · Local candidate
 
 - Added independent collapse arrows and three-line resize grips to pane headers. Drag the middle to move the pane. The tools pane also supports resizing from all four edges when floating.

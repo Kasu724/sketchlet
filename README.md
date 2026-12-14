@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.4.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.5.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -49,7 +49,7 @@ Register the element as above. Studio uses the height you give it, defaulting to
 - Drag the inner edge of a dock to change its width or a panel's bottom edge to change its height. Floating panes have four resize edges and a bottom-right corner grip. The brush size grid wraps with the pane.
 - On desktop, drag the middle of the bar above the tools to float them or dock them beside either side of the drawing area. Drag the tool strip's inner edge to make room for multiple columns. In a wide strip, insert tools to the left or right of an icon.
 - Drag a vertical toolbar icon above or below another tool. A thin line inserts it in that group. The thicker line on a separator or beyond the first or last tool creates a separate group. On a scrollable touch toolbar, hold a tool briefly before dragging. With a tool focused, use Alt + ↑/↓ to move it or Alt + Shift + ↑/↓ to create a group.
-- Reset panels restores the initial layout and tool order. On narrow screens use Toggle panels to show or hide the panels.
+- Reset panels restores the initial layout and tool order. On narrow screens, select a drawing tool to open its subtools, or choose the color, size or settings icon. Collapse the pane with its double arrows to return to the drawing.
 
 ### Brush presets
 
