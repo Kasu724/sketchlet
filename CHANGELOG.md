@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-rc.1 · Local candidate
+
+- Open Sub Tool Detail from the wrench or by double-clicking a preset. Test strokes, edit a pressure curve, pin settings and save per-preset defaults for the session.
+- Add brush dynamics, multi-tip sequences, ink mixing, jitter, spray, texture, dual brushes, watercolor edges, taper and anti-overflow.
+- Import more Clip Studio Paint settings and embedded previews, with notes for recognized approximations. CSP rendering and proprietary material data have compatibility limits.
+- Advanced strokes use document and change-event version 5. Older documents still load. Hosts that check the version must accept 5 to handle advanced drawings.
+
 ## 0.3.0-rc.2 · Local candidate
 
 - Drag an entire docked or floating pane above, below or between other panels. Its panel order and selected tabs stay intact.

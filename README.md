@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.3.0-rc.2.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.4.0-rc.1.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -50,6 +50,42 @@ Every `<sketchlet-canvas>` opens in Studio. See `/plain.html` on the local Vite 
 Choose a preset in **Sub Tool**, then edit **Tool Property**. The size grid has 40 stops from 0.7 to 2000 px. Each preset remembers its size and settings while the workspace stays open. Opacity caps the whole stroke. Flow controls each dab. Hardness, spacing, roundness, angle and pressure change the tip and stroke. Right-click a pen or eraser preset, or focus it and press Shift + F10, to duplicate, rename, delete or reset it. A duplicate starts with independent copies of the current settings. Reset keeps the name. Deleting the selected preset selects a neighbor. The last pen and eraser are protected. Use the hue ring and inner saturation/brightness square, or paste a hex color. The arrow keys adjust the focused color control.
 
 Drag a slider, edit its number, or use the stepper arrows. **Stabilization** smooths pen and eraser movement from 0 (off) to 100 (strongest). It preserves pressure and the stroke endpoint. Each preset remembers its own setting. The document stores the resulting coordinates so a saved sketch needs no input filter on replay.
+
+### Sub Tool Detail
+
+Double-click a pen or eraser preset, or select the wrench in **Sub Tool** or **Tool Property**. Drag the title bar to move the editor. Changes apply immediately to the selected preset. Draw on the preview strip to test a setting without changing the drawing or its undo history. **Reset preview** returns to the sample stroke. Large brushes are scaled to fit the strip.
+
+Point to a setting or focus it for help. Toggle the eye beside a setting to show it in **Tool Property**. **Save as default** remembers the current preset settings and visible controls for this session. **Reset to default** restores that snapshot, or the starting preset if you haven't saved one. Escape closes the editor. To keep two variants, duplicate a preset before editing. Saving a drawing preserves the strokes, while the preset list and editor preferences last only until the workspace closes.
+
+The 19 categories follow the [Clip Studio Paint brush manual](https://help.clip-studio.com/en-us/manual_en/240_brushes/Customizing_brush_tools.htm). The links below open the corresponding CELSYS glossary pages. The controls and rendering described here are Sketchlet's.
+
+| Category | What you can adjust in Sketchlet |
+| --- | --- |
+| [Brush Size][brush-b] | Diameter in drawing or screen space, a one-pixel floor, minimum pressure size, tilt, speed and random size. Drag five pressure points or focus one and use the arrow keys. Linear, Soft and Firm are starting curves. |
+| [Ink][brush-i] | Opacity, blend mode, pressure, tilt, speed and random opacity. Choose Blend, Running or Blur to pick up existing color, then tune amount, density and stretch. |
+| [Color Jitter][brush-c] | Random hue, saturation and brightness per impression or per stroke. |
+| [Anti-aliasing][brush-a] | None, weak, medium or strong edge smoothing. |
+| [Brush shape][brush-b] | Round, square, diamond or material. Copy shape settings from another preset independently of ink and correction. |
+| [Brush tip][brush-b] | Load and reorder PNG masks, rotate or flip the tip, align it to movement or pen direction, and adjust hardness, thickness, flow and density dynamics. |
+| [Spraying effect][brush-s] | Turn on spray, then adjust particle size, count, deviation and rotation. |
+| [Stroke][brush-s] | Spacing and variation, continuous spraying while stationary, tip sequence, ribbon and darkening. |
+| [Texture][brush-t] | Choose paper, canvas, noise or an image. Adjust density, scale, rotation, inversion, brightness, contrast, mode and anchoring. |
+| [2 - Brush shape, Brush tip, Spraying effect, Stroke and Texture][brush-2] | Enable Dual brush in the first of these five sections. Combine a second mask with its own size, shape, hardness, angle, thickness, flow, scatter, spacing and grain. |
+| [Watercolor edge][brush-w] | Raise the width above zero, then adjust rim opacity, darkness and blur. |
+| [Erase][brush-e] | Switch to an eraser and tune opacity, hardness and flow on the single raster surface. |
+| [Correction][brush-c] | Stabilization strength and mode, speed adjustment, corner preservation and post-correction on release. |
+| [Starting and ending][brush-s] | Set taper lengths as percentages of the completed stroke. Adjust the minimum diameter and optional opacity fade. |
+| [Anti-overflow][brush-a] | Keep ink inside the connected region where the stroke begins. The boundary uses existing pixels, a color tolerance and area scaling. |
+
+[brush-b]: https://help.clip-studio.com/en-us/manual_en/810_subtools/B.htm
+[brush-i]: https://help.clip-studio.com/en-us/manual_en/810_subtools/I.htm
+[brush-c]: https://help.clip-studio.com/en-us/manual_en/810_subtools/C.htm
+[brush-a]: https://help.clip-studio.com/en-us/manual_en/810_subtools/A.htm
+[brush-s]: https://help.clip-studio.com/en-us/manual_en/810_subtools/S.htm
+[brush-t]: https://help.clip-studio.com/en-us/manual_en/810_subtools/T.htm
+[brush-2]: https://help.clip-studio.com/en-us/manual_en/810_subtools/Number.htm
+[brush-w]: https://help.clip-studio.com/en-us/manual_en/810_subtools/W.htm
+[brush-e]: https://help.clip-studio.com/en-us/manual_en/810_subtools/E.htm
 
 ### Fill
 
@@ -97,8 +133,10 @@ Focus the drawing canvas first. Use Command in place of Ctrl on Mac. Zoom, pan, 
 Use **Sub Tool → Import brush** to open a local file. Successful imports appear at the top of the pen list. Select a preset to draw with it. The importer accepts up to 32 MiB per file and 64 imported presets per workspace. It reads compatible shapes and settings. Proprietary brush engines can give different results.
 
 - Photoshop `.abr` versions 1 and 2 and versions 6, 7, 9, and 10 with subversion 1 or 2 support computed shapes and sampled tips. Samples may be raw or PackBits grayscale at 8 or 16 bits. When descriptors are unsupported the reader can fall back to the available tips. Mixed collections may yield only compatible entries.
-- Clip Studio Paint `.sut` support covers readable Node and Variant brush settings. A material tip uses the first referenced embedded PNG thumbnail. Missing or unsupported material previews produce an error. Physical units use a 350 dpi estimate. Previews may lose fine detail.
-- Brush masks use up to 256 × 256 pixels. Texture overlays, dual brushes, scatter, color mixing, tilt and custom pressure curves are not reproduced. Pressure maps to an on/off size response. Extremely long segments and dense stamped strokes can use wider spacing to bound replay work.
+- Clip Studio Paint `.sut` support reads compatible Node and Variant data, including size and pressure controls, ink, jitter, tip dynamics, spray, spacing, texture, dual brush, watercolor edges, correction, taper and boundary settings where recognized. Look for notes after import and at the bottom of the selected preset's detail sections. To replace missing or low-resolution artwork, load your own PNG in Brush tip, Texture or 2 - Brush tip.
+- Sketchlet can read up to 16 primary tip previews, one secondary tip and one texture. Each mask uses up to 256 × 256 pixels. Some files reference CSP library assets or lack usable embedded PNG previews. Such brushes may use a substitute or fail to import. The reader limits decoding to 96 attempts and 24 million source pixels per file. Physical dimensions assume 350 dpi. Size curves are sampled at five points.
+
+**Compatibility limits.** The importer uses [public observations of the SUT format](https://github.com/CanderFlower/brush-bridge/blob/main/docs/formats/csp.md) and [additional field notes](https://github.com/sandyseacastle/brush-converters/blob/main/docs/csp-internals.md). Unknown fields may be skipped. Canvas 2D approximates CSP mixing, pressure response, ribbon deformation, particle placement, dual masks and edge effects. Fine material detail and color can be lost when using preview masks. Long segments or very dense strokes may use wider spacing. Sketchlet has no vector paths for eraser intersections, separate reference layers, multi-layer erasing, rulers or vector magnets. Compare a sample stroke in both applications before relying on an imported brush.
 
 ### Plain HTML
 
@@ -167,7 +205,7 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
 - `undo(): boolean` removes the last stroke or clear. `clear(): boolean` adds an undoable boundary. Both return false for a no-op. When either finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
-- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means no pen or fill operations since the last clear, independent of how much ink was erased.
+- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4 | 5, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means no pen or fill operations since the last clear, independent of how much ink was erased.
 
 ### Export a saved document
 
@@ -205,7 +243,7 @@ Dimensions are fixed. Each stroke has at least one [x, y, pressure] triple of fi
 
 ## Version 2
 
-A document containing Studio strokes without filled paths or area fills uses version 2, including when those strokes precede a clear. Figure outlines use ordinary samples. Version 1 strokes and clear operations can coexist with Studio strokes. Undoing the last Studio stroke returns the drawing to version 1. Older version 1 readers need an upgrade to open version 2. Snapshots contain every setting needed to replay used brushes without the original brush files.
+A document containing basic Studio strokes without advanced settings, filled paths or area fills uses version 2, including when those strokes precede a clear. Figure outlines use ordinary samples. Version 1 strokes and clear operations can coexist with Studio strokes. Undoing the last Studio stroke returns the drawing to version 1. Older version 1 readers need an upgrade to open version 2. Snapshots contain every setting needed to replay used brushes without the original brush files.
 
 ```json
 {
@@ -224,13 +262,19 @@ A Studio stroke adds a `brush` object. Opacity, flow and roundness range from 1 
 
 ## Version 3
 
-A document with filled paths and no area fills in history uses version 3. It retains the version 2 fields and adds optional `fill: true` on pen strokes with brush settings, no sampled tip, and at least three points. The renderer closes the path, uses the even-odd fill rule and applies brush opacity once. Older Sketchlet releases cannot read version 3. Undoing the last filled path returns the document to the earliest version that represents the remaining history.
+A document with filled paths and no advanced strokes or area fills in history uses version 3. It retains the version 2 fields and adds optional `fill: true` on pen strokes with brush settings, no sampled tip, and at least three points. The renderer closes the path, uses the even-odd fill rule and applies brush opacity once. Older Sketchlet releases cannot read version 3. Undoing the last filled path returns the document to the earliest version that represents the remaining history.
 
 ## Version 4
 
-A drawing with a bucket or enclosure fill in its history uses version 4. Earlier operations remain valid. Each `AreaFill` has `type: 'fill'`, a six-digit hex `color`, `opacity` from 1 to 100 and a nonempty `runs` array of flattened integer triples. Each triple stores a zero-based row-major starting pixel, a positive horizontal length and coverage from 1 to 255 on the intrinsic grid. Spans are ordered, disjoint and stay inside one row. Each span costs one sample against the document limit. Keeping the mask makes replay independent of zoom and later edits.
+A drawing with a bucket or enclosure fill and no advanced strokes in its history uses version 4. Earlier operations remain valid. Each `AreaFill` has `type: 'fill'`, a six-digit hex `color`, `opacity` from 1 to 100 and a nonempty `runs` array of flattened integer triples. Each triple stores a zero-based row-major starting pixel, a positive horizontal length and coverage from 1 to 255 on the intrinsic grid. Spans are ordered, disjoint and stay inside one row. Each span costs one sample against the document limit. Keeping the mask makes replay independent of zoom and later edits.
 
-This reader loads versions 1–4. Older releases cannot open version 4. Undoing the last area fill returns to the earliest compatible version. PNG export remains available for other readers.
+## Version 5
+
+Drawings with advanced strokes use version 5. A stroke can include sparse `brush.detail` overrides (the exported TypeScript type `BrushDetail`), an unsigned 32-bit `brush.seed` for repeatable randomness, and optional `brush.extraTips`, `brush.textureTip` and `brush.dualTip` indices into the same mask table as `brush.tip`. The 4 MiB budget covers all masks together. The saved stroke includes the material data it needs for replay, independent of the source preset.
+
+When a stroke uses motion, `stroke.motion` stores one flattened triple per sample in order — normalized tilt and speed (0 to 1 each), then pen azimuth in degrees (−180 to 180). Pen tilt and direction depend on device support. Constant-pressure input keeps a steady pressure response. Speed effects, random variation and taper can still change the width.
+
+This reader loads versions 1–5. Sketchlet writes the earliest version that can represent the remaining history after undo. Hosts that validate documents or change events should accept 5 before enabling advanced brushes. Use PNG export for viewers with older readers.
 
 ## Browser and access targets
 
