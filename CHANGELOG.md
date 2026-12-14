@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-rc.1 · Local candidate
+
+- Fixed the oversized logo flash during startup. The playground header now has its final dimensions before JavaScript runs.
+- **Breaking change** — Studio is the only interface. Removed the compact playground, toolbar and theme options. Remove the `workspace` and `fit` attributes from embeds and use CSS to size the element. Existing version 1–4 drawings still load.
+
 ## 0.2.0-rc.5 · Local candidate
 
 - Made resize grips uniform at fractional display scales. Removed the panel toggle and its divider from the tools strip. On narrow screens, selecting a drawing tool opens its subtools.

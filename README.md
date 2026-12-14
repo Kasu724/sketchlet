@@ -1,6 +1,6 @@
 # Sketchlet
 
-A framework-neutral drawing surface for the browser. One custom element, a Shadow DOM toolbar and Canvas 2D. No runtime dependencies. Drawings stay in memory until the host retrieves them. There is no account, upload, network request, tracking or default storage.
+A framework-neutral drawing surface for the browser. One custom element with a dockable Studio workspace, Shadow DOM and Canvas 2D. No runtime dependencies. Drawings stay in memory until the host retrieves them. There is no account, upload, network request, tracking or default storage.
 
 ## Develop locally
 
@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.5.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.3.0-rc.1.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -32,13 +32,7 @@ A bundler or import map resolves the bare package name. Call registerSketchlet()
 
 ## Studio
 
-The playground opens in Studio. Go to `/?compact` for the small embed and integration examples. A host opts into Studio with one attribute.
-
-```html
-<sketchlet-canvas workspace="studio" style="height: 80vh" label="Sketchbook"></sketchlet-canvas>
-```
-
-Register the element as above. Studio uses the height you give it, defaulting to `--sketchlet-height` or 90vh. The compact toolbar remains the default for existing embeds. Both layouts use the same drawing, history, and exports. Removing the attribute discards the panel arrangement and preset library, resets the view and brings sizes back into compact ranges. Strokes are preserved. The element never writes brush files, layout preferences, or drawings to storage.
+Every `<sketchlet-canvas>` opens in Studio. See `/plain.html` on the local Vite server for a minimal example. The element keeps brush files, layout preferences and drawings in memory only.
 
 ### Arrange the workspace
 
@@ -145,14 +139,12 @@ export default function Page() {
 
 ### Theme
 
-By default the canvas fills the available width. In a fixed-height panel, set a definite height on the element and use `<sketchlet-canvas fit="contain" style="height: 480px"></sketchlet-canvas>`. The toolbar takes the space it needs and the 4:3 canvas fits the remaining area. Allow enough room for the controls to wrap. Set `--sketchlet-mat` to style the margins outside the drawing area. Constrain its parent to set a maximum. Inherited custom properties can theme the open Shadow DOM. Keep text and focus indicators legible. Surface color is a display preference and never becomes an export background automatically.
+Studio fills the available width and defaults to 90vh in height. Set a CSS height on the element or use `--sketchlet-height`. The 4:3 sheet fits the area left by the panels and controls. Set the mat color for the space around the sheet. Surface color affects the display only.
 
 ```css
 sketchlet-canvas {
-  --sketchlet-accent: #00675e;
-  --sketchlet-border: #d8d9d3;
-  --sketchlet-radius: 12px;
-  --sketchlet-gap: 10px;
+  --sketchlet-height: 80vh;
+  --sketchlet-mat: #24262a;
   --sketchlet-font: system-ui, sans-serif;
   --sketchlet-surface: #fffefa;
 }
@@ -166,8 +158,8 @@ The tag is typed as `SketchletCanvas`. Boolean `disabled` reflects attribute pre
 | --- | --- | --- |
 | tool | pen | pen or eraser |
 | color | #202532 | #RRGGBB, normalized to lowercase |
-| penSize | 6 | integer 1–48 compact, 0.7–2000 Studio |
-| eraserSize | 36 | integer 4–120 compact, 0.7–2000 Studio |
+| penSize | 6 | 0.7–2000 |
+| eraserSize | 36 | 0.7–2000 |
 
 Sizes are diameters in document units. The entire sketch scales with its container. Changes affect future strokes only. Invalid property assignments for these settings throw TypeError or RangeError. The palette offers Ink, Blue, Teal, Red, Amber and Violet plus a custom picker.
 
@@ -195,6 +187,8 @@ if (png) console.log(png.size)
 By default the result is a PNG Blob, including for a blank sheet. With `skipEmpty: true` the result is `null` if no ink remains at the requested resolution. This check runs before applying the background and can require reading pixels, so use it when exporting rather than during pointer input.
 
 ## Version 1
+
+Empty documents and drawings saved with the original pen and eraser can use version 1. New freehand strokes include brush settings and use at least version 2.
 
 ```json
 {
@@ -242,7 +236,7 @@ This reader loads versions 1–4. Older releases cannot open version 4. Undoing 
 
 Minimum targets are Chrome and Edge 105, Android Chrome 105, Firefox 110, Safari and iOS Safari 16.4. These are design targets for native custom elements, Pointer Events, ResizeObserver and modern CSS. Coalesced events are optional. Browser automation covers current Playwright Chromium, Firefox and WebKit engines. Real mobile and pen hardware require separate checks.
 
-Toolbar actions and settings support the keyboard. Moving panes and adjusting their height requires a pointer. Ctrl/Cmd+Z is scoped to the focused Studio canvas or non-editable compact widget controls. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
+Toolbar actions and settings support the keyboard. Moving panes and adjusting their height requires a pointer. Ctrl/Cmd+Z is scoped to the focused canvas. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
 
 ## License
 
