@@ -25,11 +25,14 @@ export function createElementClass(): CustomElementConstructor {
     #navigation = new Navigation(this.#canvas, this, () => this.#input.finish(), () => this.#input.refresh())
     #input = new Input(this.#canvas, this.#drawing, () => {
       if (this.disabled || this.#navigation.auxiliary) return null
+      const brush = this.#studio.brush()
+      const diameter = this.tool === 'pen' ? this.penSize : this.eraserSize
+      const scale = brush.detail?.screenSize ? this.#navigation.bounds().width / 1200 : 1
       return {
         tool: this.tool,
         color: this.color,
-        brush: this.#studio.brush(),
-        size: this.tool === 'pen' ? this.penSize : this.eraserSize,
+        brush,
+        size: Math.max(.7, Math.min(2000, diameter / (scale || 1))),
       }
     }, () => this.#changed('stroke'), () => this.#sync(), () => this.#navigation.bounds(),
     () => this.#studio.stabilization(), ratio => alignGrips(this.shadowRoot!, ratio))

@@ -73,7 +73,7 @@ export function syncSlider(range: HTMLInputElement) {
 }
 
 export function enhanceSliders(container: HTMLElement): void {
-  for (const label of container.querySelectorAll<HTMLLabelElement>('.properties > label')) {
+  for (const label of container.querySelectorAll<HTMLLabelElement>('.properties > label, .brush-line > label')) {
     const range = label.querySelector<HTMLInputElement>('input[type=range]')
     const output = label.querySelector('output')
     const name = range?.getAttribute('aria-label') || label.querySelector('span')?.textContent?.trim()
