@@ -224,3 +224,23 @@ test('continuous spraying records stationary dabs as one undoable stroke', async
   await host(page).evaluate((el: SketchletCanvas) => el.undo())
   expect((await snapshot(page)).operations).toHaveLength(0)
 })
+
+test('pressure limits ink opacity separately from accumulating brush density', async ({ page }) => {
+  const result = await host(page).evaluate((el: SketchletCanvas) => {
+    const canvas = el.shadowRoot!.querySelector('canvas')!
+    const sample = (detail: { opacityPressure?: number, densityPressure?: number }) => {
+      el.loadDocument({ version: 5, width: 1200, height: 900, operations: [
+        { type: 'stroke', tool: 'pen', color: '#ff0000', size: 60,
+          samples: Array.from({ length: 81 }, (_, i) => [.1 + i / 100, .5, i < 40 ? .25 : .8]),
+          brush: { opacity: 100, flow: 100, hardness: 100, roundness: 100, angle: 0, spacing: 5,
+            pressure: false, seed: 1, detail } },
+      ] })
+      return [.3, .75].map(x => canvas.getContext('2d')!.getImageData(canvas.width * x, canvas.height / 2, 1, 1).data[3])
+    }
+    return { ink: sample({ opacityPressure: 100 }), flow: sample({ densityPressure: 100 }) }
+  })
+  expect(result.ink[0]).toBeCloseTo(64, -1)
+  expect(result.ink[1]).toBeCloseTo(204, -1)
+  expect(result.flow[0]).toBeGreaterThan(245)
+  expect(result.flow[1]).toBeGreaterThan(245)
+})

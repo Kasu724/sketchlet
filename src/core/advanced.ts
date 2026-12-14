@@ -264,7 +264,9 @@ export class AdvancedStroke {
       if (detail.mixing !== 'off' && stroke.tool !== 'eraser') this.#underlay = pixels
     }
     if (this.#grain || this.#edgeLayer || this.#dualLayer || this.#boundary) this.#buffer = scratch(owner)
-    if (this.#buffer || detail.darkenTips || settings.opacity < 100 ||
+    const varyingOpacity = (stroke.pressureSensitive && detail.opacityPressure) || detail.opacityTilt ||
+      detail.opacitySpeed || detail.opacityRandom || detail.taperOpacity
+    if (this.#buffer || varyingOpacity || detail.darkenTips || settings.opacity < 100 ||
       (this.#mode !== 'source-over' && this.#mode !== 'destination-out')) {
       this.#layer = newLayer()
       if (live) {
@@ -384,15 +386,19 @@ export class AdvancedStroke {
       dynamics(detail.sizeTilt, 1 - point.tilt) * dynamics(detail.sizeSpeed, 1 - point.speed)
     if (detail.minPixel) diameter = Math.max(1, diameter)
     if (diameter <= 0) return
-    let alpha = settings.flow / 100 * dynamics(detail.densityRandom, random()) * dynamics(detail.opacityRandom, random()) *
-      dynamics(detail.opacityTilt, 1 - point.tilt) * dynamics(detail.opacitySpeed, 1 - point.speed)
-    if (stroke.pressureSensitive) alpha *= dynamics(detail.densityPressure, pressure) * dynamics(detail.opacityPressure, pressure)
-    if (detail.densityGap) alpha *= Math.min(1, Math.sqrt(this.#primary.spacing / diameter) * 1.5)
-    if (detail.taperOpacity) alpha *= progress
-    alpha *= this.#layer ? 1 : settings.opacity / 100
+    let flow = settings.flow / 100 * dynamics(detail.densityRandom, random())
+    let opacity = dynamics(detail.opacityRandom, random()) * dynamics(detail.opacityTilt, 1 - point.tilt) *
+      dynamics(detail.opacitySpeed, 1 - point.speed)
+    if (stroke.pressureSensitive) {
+      flow *= dynamics(detail.densityPressure, pressure)
+      opacity *= dynamics(detail.opacityPressure, pressure)
+    }
+    if (detail.densityGap) flow *= Math.min(1, Math.sqrt(this.#primary.spacing / diameter) * 1.5)
+    if (detail.taperOpacity) opacity *= progress
     const pigment = this.#varyColor && !detail.perStroke ? jitter(this.#color, detail, this.#colorRandom) : this.#color
     const wet = this.#wetColor(pigment, point, diameter)
-    alpha *= wet.opacity
+    flow *= wet.opacity
+    const alpha = flow * opacity
     if (alpha <= 0) return
     const color = css(wet.color)
     const edgeColor = this.#edgeLayer ? css(mix(wet.color, [0, 0, 0], detail.edgeDarkness / 100)) : color
@@ -422,7 +428,18 @@ export class AdvancedStroke {
       const rotation = angle + (sprayed ? detail.particleAngle * radians : 0)
       if (this.#edgeLayer) this.#stamp(tip, true).draw(this.#edgeLayer, edgeColor, alpha,
         x, y, width + 2 * detail.edge, height + 2 * detail.edge, rotation, detail.flipX, detail.flipY)
-      brush.draw(this.#target, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY)
+      // Replace only the fraction covered by this dab. With f = flow * mask
+      // the isolated stroke approaches oldAlpha * (1 - f) + opacity * f.
+      if (this.#layer && opacity < 1) {
+        const mode = this.#layer.globalCompositeOperation
+        this.#layer.globalCompositeOperation = 'destination-out'
+        brush.draw(this.#layer, color, flow, x, y, width, height, rotation, detail.flipX, detail.flipY)
+        this.#layer.globalCompositeOperation = 'lighter'
+        brush.draw(this.#layer, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY)
+        this.#layer.globalCompositeOperation = mode
+      } else {
+        brush.draw(this.#target, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY)
+      }
       if (this.#layer && alpha > 0) this.#mark(x, y, Math.hypot(width, height) / 2 + detail.edge * 1.5)
     }
   }
