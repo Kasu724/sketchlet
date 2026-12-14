@@ -1,37 +1,21 @@
 import { registerSketchlet } from 'sketchlet'
 import type { SketchDocument, SketchletCanvas } from 'sketchlet'
-import './style.css'
 
-const compact = new URLSearchParams(location.search).has('compact')
-if (!compact) {
-  document.body.classList.add('studio-page')
-  document.querySelector('sketchlet-canvas')!.setAttribute('workspace', 'studio')
-  document.querySelector('.site-header')!.append(document.querySelector('.host-bar')!)
-}
 registerSketchlet()
 
 const pad = document.querySelector<SketchletCanvas>('sketchlet-canvas')!
 const lockButton = document.querySelector<HTMLButtonElement>('#lock-toggle')!
 const resetButton = document.querySelector<HTMLButtonElement>('#reset')!
 const downloadButton = document.querySelector<HTMLButtonElement>('#download')!
-const hostState = document.querySelector<HTMLElement>('#host-state')!
-const changeState = document.querySelector<HTMLElement>('#change-state')!
 const actionStatus = document.querySelector<HTMLElement>('#action-status')!
-const stateDot = document.querySelector<HTMLElement>('#state-dot')!
 
-pad.addEventListener('sketchlet-change', ({ detail }) => {
-  changeState.textContent = detail.empty
-    ? 'Canvas is empty'
-    : 'Drawing has marks'
-})
+for (const button of [lockButton, resetButton, downloadButton]) button.disabled = false
 
 lockButton.addEventListener('click', () => {
   const locked = lockButton.getAttribute('aria-pressed') !== 'true'
   pad.setDisabled(locked)
   lockButton.setAttribute('aria-pressed', String(locked))
   lockButton.textContent = locked ? 'Unlock canvas' : 'Lock canvas'
-  hostState.textContent = locked ? 'Canvas is locked' : 'Canvas is ready'
-  stateDot.classList.toggle('is-locked', locked)
   actionStatus.textContent = locked
     ? 'Drawing is paused. Unlock the canvas to continue.'
     : 'Drawing is ready to continue.'

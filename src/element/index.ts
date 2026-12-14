@@ -5,44 +5,45 @@ import { Input } from '../core/input.js'
 import { alignGrips } from './pane-bar.js'
 import { Navigation } from './navigation.js'
 import { studio } from './studio.js'
-import { createView } from './view.js'
 
-function validateSize(tool: Tool, size: number, enhanced: boolean) {
-  if (enhanced) {
-    if (!Number.isFinite(size) || size < .7 || size > 2000) throw new RangeError('Expected 0.7–2000 px')
-    return size
-  }
-  const { min, max } = sizes[tool]
-  if (!Number.isInteger(size) || size < min || size > max) {
-    throw new RangeError(`${tool} size must be an integer from ${min} to ${max}`)
-  }
+function validateSize(size: number) {
+  if (!Number.isFinite(size) || size < .7 || size > 2000) throw new RangeError('Expected 0.7–2000 px')
   return size
 }
 
 export function createElementClass(): CustomElementConstructor {
   return class SketchletElement extends HTMLElement implements SketchletCanvas {
-    static observedAttributes = ['disabled', 'label', 'workspace']
+    static observedAttributes = ['disabled', 'label']
 
     #historyRevision = 0
     #tool: Tool = 'pen'
     #color: string = palette.Ink
     #penSize: number = sizes.pen.initial
     #eraserSize: number = sizes.eraser.initial
-    #view = createView(this.attachShadow({ mode: 'open' }), this)
-    #drawing = new Drawing(this.#view.canvas)
-    #navigation = new Navigation(this.#view.canvas, this, () => this.#input.finish(), () => this.#input.refresh())
-    #studio?: ReturnType<typeof studio>
-    #input = new Input(this.#view.canvas, this.#drawing, () => {
+    #canvas = this.ownerDocument.createElement('canvas')
+    #drawing = new Drawing(this.#canvas)
+    #navigation = new Navigation(this.#canvas, this, () => this.#input.finish(), () => this.#input.refresh())
+    #input = new Input(this.#canvas, this.#drawing, () => {
       if (this.disabled || this.#navigation.auxiliary) return null
       return {
         tool: this.tool,
         color: this.color,
-        brush: this.#studio?.brush(),
+        brush: this.#studio.brush(),
         size: this.tool === 'pen' ? this.penSize : this.eraserSize,
       }
     }, () => this.#changed('stroke'), () => this.#sync(), () => this.#navigation.bounds(),
-    () => this.#studio?.stabilization() ?? 0, ratio => {
-      if (this.#studio) alignGrips(this.shadowRoot!, ratio)
+    () => this.#studio.stabilization(), ratio => alignGrips(this.shadowRoot!, ratio))
+    #studio = studio(this.attachShadow({ mode: 'open' }), this, this.#canvas, this.#navigation, (...args) => {
+      if (this.disabled || !this.#drawing.figure(...args)) return false
+      this.#changed('stroke')
+      return true
+    }, {
+      pixels: () => this.#drawing.pixels(),
+      apply: (...args) => {
+        if (this.disabled || !this.#drawing.area(...args)) return false
+        this.#changed('stroke')
+        return true
+      },
     })
 
     connectedCallback() {
@@ -52,7 +53,7 @@ export function createElementClass(): CustomElementConstructor {
 
     disconnectedCallback() {
       this.#navigation.cancel()
-      this.#studio?.cancel()
+      this.#studio.cancel()
       this.#input.disconnect()
     }
 
@@ -65,37 +66,8 @@ export function createElementClass(): CustomElementConstructor {
     }
 
     #sync() {
-      const enhanced = this.getAttribute('workspace') === 'studio'
-      if (enhanced !== !!this.#studio) {
-        this.#input.finish()
-        this.#studio?.cancel()
-        this.#navigation.cancel()
-        this.#navigation.auxiliary = undefined
-        const canvas = this.#view.canvas
-        if (enhanced) {
-          this.#studio = studio(this.shadowRoot!, this, canvas, this.#navigation, (...args) => {
-            if (this.disabled || !this.#drawing.figure(...args)) return false
-            this.#changed('stroke')
-            return true
-          }, {
-            pixels: () => this.#drawing.pixels(),
-            apply: (...args) => {
-              if (this.disabled || !this.#drawing.area(...args)) return false
-              this.#changed('stroke')
-              return true
-            },
-          })
-        } else {
-          this.#studio = undefined
-          this.#navigation.update = this.#navigation.swap = () => {}
-          this.#penSize = Math.max(1, Math.min(48, Math.round(this.#penSize)))
-          this.#eraserSize = Math.max(4, Math.min(120, Math.round(this.#eraserSize)))
-          this.#view = createView(this.shadowRoot!, this, canvas)
-        }
-        this.#navigation.act('reset')
-      }
       this.#navigation.cursor()
-      ;(this.#studio ?? this.#view).sync(this.#drawing)
+      this.#studio.sync(this.#drawing)
     }
 
     #changed(reason: ChangeDetail['reason']) {
@@ -132,13 +104,13 @@ export function createElementClass(): CustomElementConstructor {
 
     get penSize() { return this.#penSize }
     set penSize(value: number) {
-      this.#penSize = validateSize('pen', value, this.getAttribute('workspace') === 'studio')
+      this.#penSize = validateSize(value)
       this.#sync()
     }
 
     get eraserSize() { return this.#eraserSize }
     set eraserSize(value: number) {
-      this.#eraserSize = validateSize('eraser', value, this.getAttribute('workspace') === 'studio')
+      this.#eraserSize = validateSize(value)
       this.#sync()
     }
 
@@ -146,14 +118,14 @@ export function createElementClass(): CustomElementConstructor {
 
     loadDocument(value: unknown) {
       this.#drawing.loadDocument(value)
-      this.#studio?.cancel()
+      this.#studio.cancel()
       this.#input.discard()
       this.#changed('load')
     }
 
     #edit(action: 'undo' | 'clear') {
       // Finishing can synchronously notify a host that replaces or edits history.
-      this.#studio?.cancel()
+      this.#studio.cancel()
       const revision = this.#historyRevision
       this.#input.finish()
       if (revision !== this.#historyRevision || !this.#drawing[action]()) return false

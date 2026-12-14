@@ -1,7 +1,18 @@
 import { expect, test } from '@playwright/test'
 
+test('the playground has a stable header before JavaScript loads', async ({ page }) => {
+  await page.route('**/*', route => route.request().resourceType() === 'script' ? route.abort() : route.continue())
+  await page.goto('/')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(36, 38, 42)')
+  expect(await page.locator('.brand-mark').boundingBox()).toMatchObject({ width: 21, height: 21 })
+  expect(await page.locator('#download svg').boundingBox()).toMatchObject({ width: 17, height: 17 })
+  expect(await page.locator('sketchlet-canvas').boundingBox()).toMatchObject({ y: 46 })
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height)
+})
+
 test('plain HTML host, keyboard boundaries and custom label', async ({ page }) => {
   await page.goto('/plain.html')
+  await expect(page.locator('sketchlet-canvas .studio')).toBeVisible()
   const canvas = page.locator('sketchlet-canvas canvas')
   await canvas.click()
   await page.evaluate(() => {

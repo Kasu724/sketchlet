@@ -176,7 +176,7 @@ test('import ABR and SUT through the file input and replay both in PNG output', 
   expect(await snapshot(page)).toEqual(document)
 })
 
-test('temporary pan survives repeated drags and compact mode keeps its original gestures', async ({ page }) => {
+test('temporary pan survives repeated drags and releases back to drawing', async ({ page }) => {
   const canvas = sheet(page)
   await canvas.focus()
   await page.keyboard.down('Space')
@@ -191,12 +191,8 @@ test('temporary pan survives repeated drags and compact mode keeps its original 
   await canvas.click()
   const before = await snapshot(page)
   expect(before.operations).toHaveLength(1)
-  await host(page).evaluate((el: SketchletCanvas) => el.removeAttribute('workspace'))
-  await canvas.focus()
-  await page.keyboard.press('h')
   await canvas.click()
   expect((await snapshot(page)).operations).toHaveLength(2)
-  await host(page).evaluate((el: SketchletCanvas) => el.setAttribute('workspace', 'studio'))
   await button(page, 'Undo').click()
   expect(await snapshot(page)).toEqual(before)
 })

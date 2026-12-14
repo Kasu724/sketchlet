@@ -3,236 +3,169 @@ import { expect, test, type Page } from '@playwright/test'
 
 const pad = (page: Page) => page.locator('sketchlet-canvas')
 const canvas = (page: Page) => pad(page).locator('canvas')
-const hint = (page: Page) => pad(page).getByText('Draw here with your pen, mouse, or finger.')
+const button = (page: Page, name: string) => pad(page).getByRole('button', { name, exact: true })
+const operations = (page: Page) => pad(page).evaluate((el: SketchletCanvas) => el.getDocument().operations)
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/?compact')
+  await page.goto('/')
   await expect(canvas(page)).toBeVisible()
 })
 
-test('keyboard controls remember pen and eraser sizes and share the host settings', async ({ page }) => {
+test('keyboard edits stay with each brush and reflect host settings', async ({ page }) => {
   const widget = pad(page)
-  const pen = widget.getByRole('button', { name: 'Pen', exact: true })
-  const eraser = widget.getByRole('button', { name: 'Eraser' })
-  const slider = widget.getByRole('slider')
-  const number = widget.getByRole('spinbutton')
-  await expect(pen).toHaveAttribute('aria-pressed', 'true')
-  await expect(eraser).toHaveAttribute('aria-pressed', 'false')
-  await expect(number).toHaveAccessibleName('Pen size value')
-  await expect(number).toHaveValue('6')
+  const pen = button(page, 'Pen')
+  const eraser = button(page, 'Eraser')
+  const slider = widget.getByRole('slider', { name: 'Brush size', exact: true })
+  const size = widget.getByRole('spinbutton', { name: 'Brush size value' })
 
-  await pen.focus()
+  await expect(pen).toHaveAttribute('aria-pressed', 'true')
+  await expect(size).toHaveValue('6')
+  await slider.focus()
   await page.keyboard.press('Tab')
-  await expect(eraser).toBeFocused()
-  await page.keyboard.press('Tab')
-  await expect(slider).toBeFocused()
-  await page.keyboard.press('ArrowRight')
-  await expect(number).toHaveValue('7')
-  await page.keyboard.press('Tab')
-  await expect(number).toBeFocused()
-  await number.fill('23')
-  await number.press('Enter')
-  await expect(slider).toHaveValue('23')
+  await expect(size).toBeFocused()
+  await size.fill('123.4')
+  await size.press('Enter')
+  await expect(slider).toHaveAttribute('aria-valuetext', '123.4px')
 
   await eraser.focus()
   await eraser.press('Space')
   await expect(eraser).toHaveAttribute('aria-pressed', 'true')
-  await expect(slider).toHaveAccessibleName('Eraser size')
-  await expect(slider).toHaveValue('36')
-  await expect(slider).toHaveAttribute('max', '120')
-  await number.fill('150')
-  await number.press('Enter')
-  await expect(number).toHaveValue('120')
-  await expect(slider).toHaveValue('120')
-  await number.fill('')
-  await number.press('Enter')
-  await expect(number).toHaveValue('120')
+  await expect(canvas(page)).toBeFocused()
+  await expect(size).toHaveValue('36')
+  await size.fill('2500')
+  await size.press('Enter')
+  await expect(size).toHaveValue('2000')
+  await size.fill('')
+  await size.press('Enter')
+  await expect(size).toHaveValue('2000')
+  expect(await widget.evaluate((el: SketchletCanvas) => [el.penSize, el.eraserSize])).toEqual([123.4, 2000])
 
   await pen.click()
-  await expect(number).toHaveValue('23')
-  await expect(slider).toHaveAttribute('max', '48')
-  await eraser.click()
-  await expect(number).toHaveValue('120')
-  expect(await widget.evaluate((el: SketchletCanvas) => [el.penSize, el.eraserSize])).toEqual([23, 120])
-
+  await expect(size).toHaveValue('123.4')
   await widget.evaluate((el: SketchletCanvas) => {
-    el.penSize = 13
-    el.tool = 'pen'
-    el.label = 'Practice sketch'
+    el.eraserSize = 0.7
+    el.tool = 'eraser'
   })
-  await expect(number).toHaveValue('13')
-  await expect(canvas(page)).toHaveAccessibleName('Practice sketch')
+  await expect(eraser).toHaveAttribute('aria-pressed', 'true')
+  await expect(slider).toHaveAttribute('aria-valuetext', '0.7px')
 })
 
 test('palette and custom picker affect new strokes and reflect host color', async ({ page }) => {
   const widget = pad(page)
-  const ink = widget.getByRole('button', { name: 'Ink' })
-  const blue = widget.getByRole('button', { name: 'Blue' })
+  const blue = button(page, 'Blue')
   const custom = widget.getByLabel('Custom pen color')
 
-  await expect(ink).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Ink')).toHaveAttribute('aria-pressed', 'true')
   await blue.click()
   await expect(blue).toHaveAttribute('aria-pressed', 'true')
-  await expect(ink).toHaveAttribute('aria-pressed', 'false')
   await expect(custom).toHaveValue('#2855d9')
   await canvas(page).click()
 
   await custom.fill('#aa0088')
   await expect(blue).toHaveAttribute('aria-pressed', 'false')
-  await expect(custom).toHaveValue('#aa0088')
+  await expect(widget.getByLabel('Hex color')).toHaveValue('#aa0088')
   await canvas(page).click()
-  const colors = await widget.evaluate((el: SketchletCanvas) => el.getDocument().operations.map(op => op.type === 'stroke' && op.color))
-  expect(colors).toEqual(['#2855d9', '#aa0088'])
+  expect(await operations(page)).toMatchObject([
+    { type: 'stroke', color: '#2855d9' },
+    { type: 'stroke', color: '#aa0088' },
+  ])
 
   await widget.evaluate((el: SketchletCanvas) => { el.color = '#00786E' })
   await expect(custom).toHaveValue('#00786e')
-  await expect(widget.getByRole('button', { name: 'Teal', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Teal')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('history, the empty hint and drawing lock stay in sync with canvas focus', async ({ page }) => {
+test('clear and undo return focus to the canvas and drawing lock preserves history', async ({ page }) => {
   const widget = pad(page)
   const surface = canvas(page)
-  const undo = widget.getByRole('button', { name: 'Undo', exact: true })
-  const clear = widget.getByRole('button', { name: 'Clear', exact: true })
-  const pen = widget.getByRole('button', { name: 'Pen', exact: true })
+  const undo = button(page, 'Undo')
+  const clear = button(page, 'Clear')
+  const lockNotice = widget.getByText('Drawing locked', { exact: true })
 
-  await expect(hint(page)).toBeVisible()
-  await expect(surface).toHaveAccessibleDescription('Draw here with your pen, mouse, or finger.')
   await expect(undo).toBeDisabled()
   await expect(clear).toBeDisabled()
-
-  const box = (await surface.boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.down()
-  await expect(hint(page)).toBeHidden()
-  await page.mouse.up()
-  await expect(undo).toBeEnabled()
-  await expect(clear).toBeEnabled()
+  await surface.click()
+  const original = await operations(page)
 
   await clear.focus()
   await clear.press('Space')
+  await expect(surface).toBeFocused()
   await expect(clear).toBeDisabled()
   await expect(undo).toBeEnabled()
-  await expect(hint(page)).toBeVisible()
-  await expect(surface).toBeFocused()
-
+  expect(await operations(page)).toMatchObject([...original, { type: 'clear' }])
   await undo.click()
-  await expect(hint(page)).toBeHidden()
+  await expect(surface).toBeFocused()
+  await expect(clear).toBeEnabled()
+  expect(await operations(page)).toEqual(original)
+
   await widget.evaluate((el: SketchletCanvas) => el.setDisabled(true))
   await expect(surface).toHaveAttribute('aria-disabled', 'true')
-  await expect(surface).toHaveAccessibleDescription('Drawing locked')
-  await expect(widget.getByText('Drawing locked', { exact: true })).toBeVisible()
-  await expect(pen).toBeDisabled()
-  await expect(widget.getByRole('slider')).toBeDisabled()
-  await expect(widget.getByRole('spinbutton')).toBeDisabled()
-  await expect(widget.getByLabel('Custom pen color')).toBeDisabled()
-  await expect(undo).toBeDisabled()
-  await expect(clear).toBeDisabled()
-  await surface.click()
-  expect(await widget.evaluate((el: SketchletCanvas) => el.getDocument().operations.length)).toBe(1)
+  await expect(surface).toHaveAttribute('tabindex', '-1')
+  await expect(lockNotice).toBeVisible()
+  await expect(widget.locator('button[data-id=undo]')).toBeDisabled()
+  await expect(widget.locator('button[data-id=clear]')).toBeDisabled()
+  const box = (await surface.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  expect(await operations(page)).toEqual(original)
 
   await widget.evaluate((el: SketchletCanvas) => el.setDisabled(false))
-  await expect(pen).toBeEnabled()
+  await expect(lockNotice).toBeHidden()
+  await expect(surface).toHaveAttribute('tabindex', '0')
   await expect(undo).toBeEnabled()
   await expect(clear).toBeEnabled()
-  await expect(widget.getByText('Drawing locked', { exact: true })).toBeHidden()
 })
 
-test('undo shortcuts are scoped to focused, non-editable controls', async ({ page }) => {
+test('undo shortcuts act on the canvas and leave panel controls alone', async ({ page }) => {
   const widget = pad(page)
   const surface = canvas(page)
-  const count = () => widget.evaluate((el: SketchletCanvas) => el.getDocument().operations.length)
-
   await surface.click()
-  await page.evaluate(() => {
-    const outside = document.createElement('button')
-    outside.textContent = 'Outside toolbar'
-    outside.addEventListener('keydown', event => {
-      outside.dataset.modified = String(event.defaultPrevented)
-    })
-    document.body.append(outside)
-  })
-  const outside = page.getByRole('button', { name: 'Outside toolbar' })
-  await outside.focus()
-  await outside.press('Control+z')
-  expect(await count()).toBe(1)
-  await expect(outside).toHaveAttribute('data-modified', 'false')
+  const original = await operations(page)
 
-  for (const control of [widget.getByRole('spinbutton'), widget.getByRole('slider'), widget.getByLabel('Custom pen color')]) {
+  for (const control of [
+    widget.getByRole('spinbutton', { name: 'Brush size value' }),
+    widget.getByRole('slider', { name: 'Brush size', exact: true }),
+    widget.getByLabel('Hex color'),
+    button(page, 'Pen'),
+  ]) {
     await control.focus()
+    await expect(control).toBeFocused()
     await control.press('Control+z')
-    expect(await count()).toBe(1)
+    expect(await operations(page)).toEqual(original)
   }
   await surface.focus()
   await surface.press('Control+Shift+z')
-  expect(await count()).toBe(1)
-  await surface.press('Control+z')
-  expect(await count()).toBe(0)
-
-  await surface.click()
-  const pen = widget.getByRole('button', { name: 'Pen', exact: true })
-  await pen.focus()
-  await pen.press('Meta+z')
-  expect(await count()).toBe(0)
+  expect(await operations(page)).toEqual(original)
+  await surface.press('Meta+z')
+  expect(await operations(page)).toEqual([])
 })
 
-test('the canvas and every toolbar control fit a narrow host and align in wide hosts', async ({ page }) => {
+test('a bounded Studio host keeps its canvas and history controls in view across sizes', async ({ page }) => {
   const widget = pad(page)
-  const layout = async (width: number) => {
-    await widget.evaluate((el: SketchletCanvas, width) => {
-      el.style.width = width + 'px'
-      el.style.maxWidth = 'none'
-    }, width)
-    return widget.evaluate((el: SketchletCanvas) => {
-      const root = el.shadowRoot!
-      const host = el.getBoundingClientRect()
-      const canvas = root.querySelector('canvas')!.getBoundingClientRect()
-      const controls = [...root.querySelectorAll('button, input')].map(control => control.getBoundingClientRect())
-      return {
-        fits: canvas.width === host.width && canvas.height / canvas.width === 0.75 &&
-          controls.every(box => box.left >= host.left && box.right <= host.right && box.width >= 24 && box.height >= 24),
-        spread: Math.max(...controls.map(box => box.y)) - Math.min(...controls.map(box => box.y)),
-      }
-    })
-  }
-
-  await page.setViewportSize({ width: 320, height: 640 })
-  const narrow = await layout(300)
-  expect(narrow.fits).toBe(true)
-  expect(narrow.spread).toBeGreaterThan(30)
-
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const wide = await layout(940)
-  expect(wide.fits).toBe(true)
-  expect(wide.spread).toBeLessThan(8)
-})
-
-test('a bounded panel fits the sheet below the actual toolbar without clipping', async ({ page }) => {
-  const host = pad(page)
   await canvas(page).click()
-  for (const [width, height] of [[266, 308], [540, 216], [900, 360], [330, 500]]) {
-    const layout = await host.evaluate((el: SketchletCanvas, [width, height]) => {
-      el.setAttribute('fit', 'contain')
+  const original = await operations(page)
+
+  for (const [width, height] of [[300, 308], [540, 216], [900, 360], [330, 500]]) {
+    await widget.evaluate((el: SketchletCanvas, [width, height]) => {
       el.style.width = width + 'px'
       el.style.height = height + 'px'
-      const root = el.shadowRoot!
-      const paper = root.querySelector('canvas')!.getBoundingClientRect()
-      const bounds = el.getBoundingClientRect()
-      const tools = root.querySelector('.toolbar')!.getBoundingClientRect()
-      return {
-        fits: paper.bottom <= bounds.bottom + 0.1 && paper.right <= bounds.right + 0.1 &&
-          paper.top >= tools.bottom - 0.1 && paper.left >= bounds.left - 0.1,
-        width: paper.width, height: paper.height,
-        expected: Math.min(bounds.width, (bounds.height - tools.height) * 4 / 3),
-        operations: el.getDocument().operations.length,
-      }
     }, [width, height])
-    expect(layout.fits).toBe(true)
-    expect(layout.width).toBeGreaterThan(110)
-    expect(layout.width).toBeCloseTo(layout.expected, 0)
-    expect(layout.height).toBeCloseTo(layout.width * 0.75, 0)
-    expect(layout.operations).toBe(1)
+    const sheet = (await canvas(page).boundingBox())!
+    const stage = (await widget.locator('.viewport').boundingBox())!
+    const toolbar = (await widget.getByRole('group', { name: 'Canvas controls' }).boundingBox())!
+
+    expect(sheet.width).toBeGreaterThan(100)
+    expect(sheet.height).toBeCloseTo(sheet.width * 0.75, 0)
+    expect(sheet.x).toBeGreaterThanOrEqual(stage.x)
+    expect(sheet.x + sheet.width).toBeLessThanOrEqual(stage.x + stage.width)
+    expect(sheet.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height)
+    expect(sheet.y + sheet.height).toBeLessThanOrEqual(stage.y + stage.height)
+    for (const name of ['Undo', 'Clear']) {
+      const control = (await button(page, name).boundingBox())!
+      expect(control.x).toBeGreaterThanOrEqual(toolbar.x)
+      expect(control.x + control.width).toBeLessThanOrEqual(toolbar.x + toolbar.width)
+      expect(control.width).toBeGreaterThanOrEqual(24)
+      expect(control.height).toBeGreaterThanOrEqual(24)
+    }
+    expect(await operations(page)).toEqual(original)
   }
-  await host.evaluate((el: SketchletCanvas) => el.removeAttribute('fit'))
-  await expect(canvas(page)).toHaveCSS('width', '330px')
 })

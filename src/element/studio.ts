@@ -195,7 +195,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       canvas.tabIndex = disabled ? -1 : 0
       canvas.setAttribute('aria-label', host.label)
       canvas.setAttribute('aria-disabled', String(disabled || drawing.full))
-      canvas.removeAttribute('aria-describedby')
       notice.hidden = !disabled && !drawing.full
       notice.textContent = disabled ? 'Drawing locked' : 'History full. Undo to continue.'
       control('undo').disabled = disabled || !drawing.canUndo

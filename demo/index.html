@@ -3,91 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f5f1" />
+    <meta name="theme-color" content="#24262a" />
     <meta name="description" content="Draw and customize your brushes locally in Sketchlet." />
+    <link rel="stylesheet" href="./style.css" />
     <title>Sketchlet — a drawing surface for the web</title>
   </head>
   <body>
-    <div class="page-shell">
-      <header class="site-header">
-        <h1 class="brand" aria-label="Sketchlet">
-          <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-            <path d="M5 20.8 7.1 14 18.4 2.8a2.4 2.4 0 0 1 3.4 0l3.4 3.4a2.4 2.4 0 0 1 0 3.4L14 21.8 7.2 24 5 20.8Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="m16.5 4.8 6.7 6.7M7.3 14.1l6.7 6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-          </svg>
-          <span>Sketchlet</span>
-        </h1>
-        <a class="mode-link" href="?compact" target="_blank" rel="noopener">Compact embed ↗</a><p class="header-note"><a href="./">Studio</a></p>
-      </header>
-
-      <main id="top">
-        <section class="playground" aria-label="Sketchlet playground">
-          <div class="canvas-frame">
-            <sketchlet-canvas label="Drawing canvas"></sketchlet-canvas>
-          </div>
-          <div class="host-bar">
-            <div class="host-state">
-              <span class="state-dot" id="state-dot" aria-hidden="true"></span>
-              <span id="host-state">Canvas is ready</span>
-              <span class="state-separator" aria-hidden="true">·</span>
-              <span id="change-state">No changes yet</span>
-            </div>
-            <div class="host-actions" role="group" aria-label="Host controls">
-              <button class="text-button" id="lock-toggle" type="button" aria-pressed="false">Lock canvas</button>
-              <button class="text-button" id="reset" type="button">Reset</button>
-              <button class="download-button" id="download" type="button">
-                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.75v9m0 0 3.25-3.25M10 11.75 6.75 8.5M3.5 13.25v2A1.25 1.25 0 0 0 4.75 16.5h10.5a1.25 1.25 0 0 0 1.25-1.25v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                Download PNG
-              </button>
-            </div>
-          </div>
-          <p class="canvas-note" id="action-status" role="status">Your sketch stays in this tab. Download it before leaving.</p>
-        </section>
-
-        <section class="integration" aria-labelledby="integration-title">
-          <div class="section-heading">
-            <div>
-              <h2 id="integration-title">Embed Sketchlet</h2>
-              <p class="section-copy">Register the element and use its API from your host page.</p>
-            </div>
-            <a class="plain-link" href="./plain.html">Open plain HTML example <span aria-hidden="true">↗</span></a>
-          </div>
-          <div class="code-grid">
-            <article class="code-card">
-              <div class="code-heading"><span>Embed</span><span class="code-language">HTML</span></div>
-              <pre tabindex="0"><code>&lt;sketchlet-canvas label="Your sketch"&gt;&lt;/sketchlet-canvas&gt;
-
-&lt;script type="module"&gt;
-  import { registerSketchlet } from 'sketchlet'
-
-  registerSketchlet()
-  const pad = document.querySelector('sketchlet-canvas')
-
-  pad.addEventListener('sketchlet-change', ({ detail }) =&gt; {
-    console.log(detail.reason, detail.empty)
-  })
-&lt;/script&gt;</code></pre>
-            </article>
-            <article class="code-card">
-              <div class="code-heading"><span>Host controls</span><span class="code-language">JavaScript</span></div>
-              <pre tabindex="0"><code>const pad = document.querySelector('sketchlet-canvas')
-
-// Capture a document and a transparent PNG
-pad.setDisabled(true)
-try {
-  const drawing = pad.getDocument()
-  const png = await pad.exportPng()
-  // Use drawing and png in your app
-} finally {
-  pad.setDisabled(false)
-}</code></pre>
-            </article>
-          </div>
-          <p class="theme-note"><span class="theme-swatch" aria-hidden="true"></span> Theme the widget with <code>--sketchlet-accent</code>, <code>--sketchlet-border</code>, <code>--sketchlet-radius</code>, <code>--sketchlet-gap</code>, <code>--sketchlet-font</code>, and <code>--sketchlet-surface</code>.</p>
-        </section>
-      </main>
-
-    </div>
+    <header class="site-header">
+      <h1 class="brand" aria-label="Sketchlet">
+        <svg class="brand-mark" width="21" height="21" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <path d="M5 20.8 7.1 14 18.4 2.8a2.4 2.4 0 0 1 3.4 0l3.4 3.4a2.4 2.4 0 0 1 0 3.4L14 21.8 7.2 24 5 20.8Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="m16.5 4.8 6.7 6.7M7.3 14.1l6.7 6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+        <span>Sketchlet</span>
+      </h1>
+      <div class="host-actions" role="group" aria-label="Host controls">
+        <button disabled id="lock-toggle" type="button" aria-pressed="false">Lock canvas</button>
+        <button disabled id="reset" type="button">Reset</button>
+        <button disabled class="download-button" id="download" type="button">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.75v9m0 0 3.25-3.25M10 11.75 6.75 8.5M3.5 13.25v2A1.25 1.25 0 0 0 4.75 16.5h10.5a1.25 1.25 0 0 0 1.25-1.25v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          Download PNG
+        </button>
+      </div>
+    </header>
+    <main>
+      <sketchlet-canvas label="Drawing canvas"></sketchlet-canvas>
+      <p id="action-status" role="status"></p>
+    </main>
     <script type="module" src="/main.ts"></script>
   </body>
 </html>

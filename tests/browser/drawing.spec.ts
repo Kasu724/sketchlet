@@ -4,6 +4,11 @@ import { expect, test, type Page } from '@playwright/test'
 const pad = (page: Page) => page.locator('sketchlet-canvas')
 const canvas = (page: Page) => pad(page).locator('canvas')
 
+async function waitForResize(page: Page) {
+  await expect.poll(() => canvas(page).evaluate((el: HTMLCanvasElement) =>
+    el.width === Math.floor(el.getBoundingClientRect().width))).toBe(true)
+}
+
 async function drawLine(page: Page) {
   const box = (await canvas(page).boundingBox())!
   const y = box.y + box.height / 2
@@ -19,7 +24,7 @@ async function centerPixel(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/?compact')
+  await page.goto('/')
   await expect(canvas(page)).toBeVisible()
   await pad(page).evaluate((el: SketchletCanvas) => {
     el.style.width = '480px'
@@ -27,7 +32,7 @@ test.beforeEach(async ({ page }) => {
     el.color = '#EE4400'
     el.scrollIntoView()
   })
-  await expect.poll(() => canvas(page).evaluate((el: HTMLCanvasElement) => el.width)).toBe(480)
+  await waitForResize(page)
 })
 
 test('live ink, replay, erasing, overdrawing and PNG agree', async ({ page }) => {
@@ -37,7 +42,7 @@ test('live ink, replay, erasing, overdrawing and PNG agree', async ({ page }) =>
   const sketch = await pad(page).evaluate((el: SketchletCanvas) => el.getDocument())
   for (const width of [328, 720, 480]) {
     await pad(page).evaluate((el: SketchletCanvas, w) => { el.style.width = w + 'px' }, width)
-    await expect.poll(() => canvas(page).evaluate((el: HTMLCanvasElement) => el.width)).toBe(width)
+    await waitForResize(page)
     expect(await centerPixel(page)).toEqual(ink)
     expect(await pad(page).evaluate((el: SketchletCanvas) => el.getDocument())).toEqual(sketch)
   }
@@ -92,14 +97,14 @@ test('host operations notify once, reject invalid loads atomically and work whil
     const copy = el.getDocument()
     copy.operations.length = 0
     let rejected = false
-    try { el.loadDocument({ ...doc, version: 2 }) } catch { rejected = true }
+    try { el.loadDocument({ ...doc, version: 1 }) } catch { rejected = true }
     const intact = JSON.stringify(doc) === JSON.stringify(el.getDocument())
     const changes = [el.clear(), el.clear(), el.undo(), el.undo(), el.undo()]
     el.loadDocument(doc)
     return [doc.operations.length, rejected, intact, changes, document.body.dataset.log]
   })
   expect(results).toEqual([1, true, true, [true, false, true, true, false],
-    '1/stroke/false 1/clear/true 1/undo/false 1/undo/true 1/load/false '])
+    '2/stroke/false 2/clear/true 2/undo/false 1/undo/true 2/load/false '])
   expect(await centerPixel(page)).toEqual([238, 68, 0, 255])
 })
 

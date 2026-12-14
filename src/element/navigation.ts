@@ -155,7 +155,7 @@ export class Navigation {
   }
 
   #down(event: PointerEvent) {
-    if (this.host.getAttribute('workspace') !== 'studio' || !event.isPrimary || this.host.disabled || event.button > 1) return
+    if (!event.isPrimary || this.host.disabled || event.button > 1) return
     const mode = event.button === 1 ? 'hand' : event.altKey ? 'picker' : this.mode
     if (mode === 'pen' || mode === 'eraser' || mode === 'figure' || mode === 'fill') return
     event.preventDefault()
@@ -179,7 +179,7 @@ export class Navigation {
   }
 
   #key(event: KeyboardEvent) {
-    if (this.host.getAttribute('workspace') !== 'studio' || this.host.disabled || event.defaultPrevented || event.isComposing || event.altKey) return
+    if (this.host.disabled || event.defaultPrevented || event.isComposing || event.altKey) return
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
     if (command) {
