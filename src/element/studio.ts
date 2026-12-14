@@ -13,13 +13,14 @@ const paths = {
   eraser: 'M4 17l-1-1a2 2 0 0 1 0-3L13 3a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3L11 21H8zM7 9l8 8M9 21h12',
   hand: 'M7 13V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v8-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-13 4l-4-7c-1-2 1-3 3-1z',
   picker: 'M14 7l4-4a2 2 0 1 1 3 3l-4 4m-5-5 7 7M13 6 4 15l-1 5 5-1 9-9M8 12h6',
-  zoom: 'M17 17l5 5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 1 1 17 0M7 10.5h7M10.5 7v7',
+  zoom: 'M17 17l5 5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 1 1 17 0',
   rotate: 'M3 11a9 9 0 1 1 3 8M3 5v6h6M12 7v5l3 2',
   undo: 'M9 5l-6 6 6 6M3 11h12q6 0 6 6v2',
   clear: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
   mirror: 'M12 2v20M8 5v14H2zM16 5v14h6z',
   vertical: 'M2 12h20M5 8h14V2zM5 16h14v6z',
-  reset: 'M3 3v6h6M3.6 8.5a9 9 0 1 1-.1 6.8M11 12h2M12 11v2',
+  resetZoom: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7.5 7.5h9v9h-9z',
+  resetRotation: 'M6 5a9 9 0 1 0 12 0M12 2v4M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
   figure: 'M3 8V4h14v10h-4M3 8v6h4M6 21 21 6M14 18a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
   panels: 'M3 4h18v16H3zM10 4v16M3 11h7',
   settings: 'M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4',
@@ -41,7 +42,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <div class="rail" role="group" aria-label="Tools">
         ${button('panels', 'Toggle panels')}
         <hr>
-        ${button('zoom', 'Zoom', '(Z)')}${button('hand', 'Pan', '(H)')}${button('rotate', 'Rotate', '(R)')}
+        ${button('zoom', 'Zoom', '(Z) · Drag left or right')}${button('hand', 'Pan', '(H)')}${button('rotate', 'Rotate', '(R)')}
         <hr>
         ${button('pen', 'Pen', '(B)')}${button('eraser', 'Eraser', '(E)')}${button('picker', 'Eyedropper', '(I)')}
         ${button('figure', 'Line and shape', '(U)')}
@@ -52,10 +53,9 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <div class="stage">
         <div class="bar" role="group" aria-label="Canvas controls">
           ${button('undo', 'Undo', '(Ctrl Z)')}${button('clear', 'Clear')}
-          ${button('out', 'Zoom out', '(Ctrl −)')}<button data-id="percent" title="Reset view"></button>${button('in', 'Zoom in', '(Ctrl +)')}
-          ${button('left', 'Rotate left', '(,)')}<span class="angle"></span>${button('right', 'Rotate right', '(.)')}
+          ${button('out', 'Zoom out', '(Ctrl −)')}<span data-id="percent"></span>${button('in', 'Zoom in', '(Ctrl +)')}${button('resetZoom', 'Reset zoom')}
+          ${button('left', 'Rotate left', '(,)')}<span class="angle"></span>${button('right', 'Rotate right', '(.)')}${button('resetRotation', 'Reset rotation')}
           ${button('mirror', 'Flip horizontally', '(M)')}${button('vertical', 'Flip vertically', '(Shift M)')}
-          ${button('reset', 'Reset view', '(Ctrl 0)')}
           <span class="space"></span><button data-id="layout">Reset panels</button>
           <button data-id="help" aria-label="Shortcuts" title="Shortcuts">?</button>
         </div>
@@ -79,7 +79,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <dt>Brush size</dt><dd>[ / ]</dd>
       <dt>Swap colors</dt><dd>X</dd>
       <dt>Undo</dt><dd>Ctrl Z</dd></dl>
-      <p>Drag a tab to a header gap to order it, a panel body to make it first, or a panel edge to stack it. Drop on the canvas to float or at a side to dock.</p>
+      <p>Drag a tab to a header gap to order it, a panel body to make it first, or a panel edge to stack it. Drag empty header space for the whole panel or the top bar for the entire pane. Drag edges to resize.</p>
       <p>Right-click a brush to manage it. Drag a tool to reorder. Drop on a separator or at either end to create a group. With a tool focused, use Alt + ↑/↓ to move it or add Shift to make a group.</p>
     </dialog>
   </div>`
@@ -98,7 +98,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   properties.content.append(brushes.properties.content, figures.properties)
   const windows = panels(workspace, [[colors], [subtools, properties], [brushes.size]])
   const modes: Mode[] = ['zoom', 'hand', 'rotate', 'pen', 'eraser', 'picker', 'figure']
-  const actions: Action[] = ['in', 'out', 'left', 'right', 'reset', 'mirror', 'vertical']
+  const actions: Action[] = ['in', 'out', 'left', 'right', 'resetZoom', 'resetRotation', 'mirror', 'vertical']
   const notice = get('.notice')
   const dialog = root.querySelector('dialog')!
   control('help').onclick = () => dialog.showModal()
@@ -137,7 +137,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     }
   }
   for (const action of actions) control(action).onclick = () => { nav.act(action); focus() }
-  control('percent').onclick = () => { nav.act('reset'); focus() }
   control('undo').onclick = () => { host.undo(); focus() }
   control('clear').onclick = () => { host.clear(); focus() }
 

@@ -2,9 +2,9 @@ import type { SketchletCanvas, Tool } from '../contract.js'
 import type { Coordinates } from '../core/input.js'
 
 export type Mode = Tool | 'figure' | 'hand' | 'picker' | 'zoom' | 'rotate'
-export type Action = 'in' | 'out' | 'reset' | 'left' | 'right' | 'mirror' | 'vertical'
+export type Action = 'in' | 'out' | 'resetZoom' | 'resetRotation' | 'reset' | 'left' | 'right' | 'mirror' | 'vertical'
 const shortcuts: Record<string, Mode> = { u: 'figure', b: 'pen', p: 'pen', e: 'eraser', h: 'hand', i: 'picker', z: 'zoom', r: 'rotate' }
-const cursors = { figure: 'crosshair', pen: 'crosshair', eraser: 'crosshair', hand: 'grab', picker: 'copy', zoom: 'zoom-in', rotate: 'move' }
+const cursors = { figure: 'crosshair', pen: 'crosshair', eraser: 'crosshair', hand: 'grab', picker: 'copy', zoom: 'ew-resize', rotate: 'move' }
 
 // A view transform never changes the samples or the exported image.
 export class Navigation {
@@ -18,7 +18,7 @@ export class Navigation {
   update = () => {}
   swap = () => {}
   #space = false
-  #drag?: { id: number; x: number; y: number; angle: number; rotate: boolean }
+  #drag?: { id: number; x: number; y: number; angle: number; zoom: number; mode: 'rotate' | 'hand' | 'zoom' }
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -35,7 +35,9 @@ export class Navigation {
     canvas.addEventListener('pointermove', event => {
       const drag = this.#drag
       if (!drag || drag.id !== event.pointerId) return
-      if (drag.rotate) {
+      if (drag.mode === 'zoom') {
+        this.#zoom(drag.zoom * 2 ** ((event.clientX - drag.x) / 160))
+      } else if (drag.mode === 'rotate') {
         this.angle = Math.round(drag.angle + (event.clientX - drag.x) / 2) % 360
       } else {
         this.x = event.clientX - drag.x
@@ -58,9 +60,12 @@ export class Navigation {
   }
 
   #endDrag() {
-    const id = this.#drag?.id
+    const drag = this.#drag
+    const id = drag?.id
     this.#drag = undefined
     if (id !== undefined && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
+    // During the drag CSS scales the sheet. Replay once at the final resolution.
+    if (drag?.mode === 'zoom') this.resize()
     this.cursor()
   }
 
@@ -71,7 +76,7 @@ export class Navigation {
 
   cursor() {
     this.canvas.style.cursor = this.host.disabled ? 'default'
-      : this.#drag && !this.#drag.rotate ? 'grabbing' : cursors[this.mode]
+      : this.#drag?.mode === 'hand' ? 'grabbing' : cursors[this.mode]
   }
 
   select(mode: Mode) {
@@ -85,17 +90,20 @@ export class Navigation {
     this.update()
   }
 
+  #zoom(value: number) {
+    const zoom = Math.min(8, Math.max(.125, value))
+    this.x *= zoom / this.zoom
+    this.y *= zoom / this.zoom
+    this.zoom = zoom
+  }
+
   act(action: Action) {
     this.finish()
     switch (action) {
       case 'in':
-      case 'out': {
-        const zoom = Math.min(8, Math.max(.125, this.zoom * (action === 'in' ? 1.25 : .8)))
-        this.x *= zoom / this.zoom
-        this.y *= zoom / this.zoom
-        this.zoom = zoom
-        break
-      }
+      case 'out': this.#zoom(this.zoom * (action === 'in' ? 1.25 : .8)); break
+      case 'resetZoom': this.#zoom(1); break
+      case 'resetRotation': this.angle = 0; break
       case 'reset':
         this.zoom = 1
         this.x = this.y = this.angle = 0
@@ -162,12 +170,9 @@ export class Navigation {
       const toHex = (n: number) => Math.round(255 + (n - 255) * pixel[3] / 255).toString(16).padStart(2, '0')
       this.host.color = '#' + toHex(pixel[0]) + toHex(pixel[1]) + toHex(pixel[2])
       if (!event.altKey) this.select('pen')
-    } else if (mode === 'zoom') {
-      this.act(event.shiftKey ? 'out' : 'in')
     } else {
-      const rotate = mode === 'rotate'
-      this.#drag = { id: event.pointerId, rotate, angle: this.angle,
-        x: event.clientX - (rotate ? 0 : this.x), y: event.clientY - this.y }
+      this.#drag = { id: event.pointerId, mode, angle: this.angle, zoom: this.zoom,
+        x: event.clientX - (mode === 'hand' ? this.x : 0), y: event.clientY - this.y }
       try { this.canvas.setPointerCapture(event.pointerId) } catch { this.#endDrag() }
       this.cursor()
     }
