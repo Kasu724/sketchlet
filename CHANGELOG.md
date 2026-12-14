@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-rc.2 · Local candidate
+
+- Added precise insertion markers for tabs, stacked panels and toolbar groups. Reset panels also restores tool order.
+- Added vertical flip and placed the redesigned Reset view control after both flip controls.
+- Added a context menu to duplicate, rename, delete and reset pen and eraser presets.
+- Added a Figure tool with lines, curves, closed shapes and lasso fill. Outlines remain version 2 strokes. Drawings with filled paths use version 3.
+
 ## 0.2.0-rc.1 · Local candidate
 
 - Added an opt-in Studio workspace with dockable panels, tabs, view controls, a color wheel and a 40-size grid. Studio opens by default in the playground.

@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.1.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.2.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -40,9 +40,27 @@ The playground opens in Studio. Go to `/?compact` for the small embed and integr
 
 Register the element as above. Studio uses the height you give it, defaulting to `--sketchlet-height` or 90vh. The compact toolbar remains the default for existing embeds. Both layouts use the same drawing, history, and exports. Removing the attribute discards the panel arrangement and preset library, resets the view and brings sizes back into compact ranges. Strokes are preserved. The element never writes brush files, layout preferences, or drawings to storage.
 
-Drag a panel tab to the left or right edge to dock, to a panel center to group as tabs, or onto the canvas to float it. Drop near a docked panel’s top or bottom edge to reorder. The ••• menu also moves panels. Reset panels restores the initial arrangement. On narrow screens, use the top button on the vertical strip to show or hide panels.
+### Arrange the workspace
 
-Choose a preset in **Sub Tool**, then edit **Tool Property**. The size grid has 40 stops from 0.7 to 2000 px. Each preset remembers its size and settings while the workspace stays open. Opacity caps the whole stroke. Flow controls each dab. Hardness, spacing, roundness, angle and pressure change the tip and stroke. Select Reset brush to restore that preset. Use the hue ring and inner saturation/brightness square, or paste a hex color. The arrow keys adjust the focused color control.
+- Drag a panel tab over the left or right half of another tab. The red vertical line shows exactly where it will go, including within its own group. Drop on a shaded panel body to make the dragged tab first.
+- A horizontal line across the dock inserts a panel above, below, or between panels. Drop over the canvas to float, or at the outer left or right edge to dock. The ••• menu also moves panels. Escape cancels a drag.
+- Drag a vertical toolbar icon above or below another tool. A thin line inserts it in that group. The thicker line on a separator or beyond the first or last tool creates a separate group. On a scrollable touch toolbar, hold a tool briefly before dragging. With a tool focused, use Alt + ↑/↓ to move it or Alt + Shift + ↑/↓ to create a group.
+- Reset panels restores the initial layout and tool order. On narrow screens use Toggle panels to show or hide the panels.
+
+### Brush presets
+
+Choose a preset in **Sub Tool**, then edit **Tool Property**. The size grid has 40 stops from 0.7 to 2000 px. Each preset remembers its size and settings while the workspace stays open. Opacity caps the whole stroke. Flow controls each dab. Hardness, spacing, roundness, angle and pressure change the tip and stroke. Right-click a pen or eraser preset, or focus it and press Shift + F10, to duplicate, rename, delete or reset it. A duplicate starts with independent copies of the current settings. Reset keeps the name. Deleting the selected preset selects a neighbor. The last pen and eraser are protected. Use the hue ring and inner saturation/brightness square, or paste a hex color. The arrow keys adjust the focused color control.
+
+### Lines and shapes
+
+Select **Line and shape** on the vertical toolbar or press **U** with the canvas focused. Choose a figure in Sub Tool. Figures use the foreground color, the pen size for outlines and their own opacity in Tool Property. Preview a figure before committing. Escape discards the preview. Each completed figure counts as one stroke and one undo step.
+
+- Drag a straight line, rectangle, ellipse or polygon. Hold Shift for 45° line steps or equal width and height. Closed shapes offer Fill, and polygons support 3–12 sides.
+- For a curve, drag between endpoints and then click to set the bend. Bézier curves take two control points.
+- Click points for a polyline or continuous curve. Double-click or press Enter to finish.
+- Drag freehand with Lasso fill. Releasing closes and fills the path.
+
+Changing tools, disabling drawing or disconnecting the widget discards unfinished figures. PNG exports and document snapshots contain completed figures only.
 
 ### Studio shortcuts
 
@@ -51,6 +69,7 @@ Focus the drawing canvas first. Use Command in place of Ctrl on Mac. Zoom, pan, 
 | Action | Keys |
 | --- | --- |
 | Pen, eraser, eyedropper | B or P, E, I |
+| Line and shape | U |
 | Pan, zoom, rotate | H, Z, R and drag horizontally to rotate |
 | Temporary pan or color sample | Hold Space and drag, or Alt-click to sample |
 | Zoom in, zoom out, reset view | Ctrl +, Ctrl −, Ctrl 0 or Escape to reset |
@@ -138,7 +157,7 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
 - `undo(): boolean` removes the last stroke or clear. `clear(): boolean` adds an undoable boundary. Both return false for a no-op. When either finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
-- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. Empty means no pen operations since the last clear, independent of how much ink was erased.
+- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. Empty means no pen operations since the last clear, independent of how much ink was erased.
 
 ### Export a saved document
 
@@ -174,7 +193,7 @@ Dimensions are fixed. Each stroke has at least one [x, y, pressure] triple of fi
 
 ## Version 2
 
-A document containing at least one Studio stroke uses version 2, including when that stroke precedes a clear. Version 1 strokes and clear operations can coexist with Studio strokes. Undoing the last Studio stroke returns the drawing to version 1. Older version 1 readers need an upgrade to open version 2. Snapshots contain every setting needed to replay used brushes without the original brush files.
+A document containing Studio strokes and no filled paths uses version 2, including when those strokes precede a clear. Figure outlines use ordinary samples. Version 1 strokes and clear operations can coexist with Studio strokes. Undoing the last Studio stroke returns the drawing to version 1. Older version 1 readers need an upgrade to open version 2. Snapshots contain every setting needed to replay used brushes without the original brush files.
 
 ```json
 {
@@ -190,6 +209,10 @@ A document containing at least one Studio stroke uses version 2, including when 
 ```
 
 A Studio stroke adds a `brush` object. Opacity, flow and roundness range from 1 to 100, hardness from 0 to 100, spacing from 1 to 500 percent of the nominal size, and angle from −180° to 180°. Pressure uses the same variation threshold as version 1 when enabled. A missing tip means an elliptical brush. Otherwise the tip is a zero-based index into the document’s shared `tips` array. Each entry stores row-major 8-bit alpha as canonical base64 with integer dimensions from 1 to 256. Total decoded tip data is capped at 4 MiB. Version 1 sample and history limits still apply.
+
+## Version 3
+
+A document with any filled path in history uses version 3. It retains the version 2 fields and adds optional `fill: true` on pen strokes with brush settings, no sampled tip, and at least three points. The renderer closes the path, uses the even-odd fill rule and applies brush opacity once. Older Sketchlet releases cannot read version 3. Undoing the last filled path returns the document to the earliest version that represents the remaining history.
 
 ## Browser and access targets
 
