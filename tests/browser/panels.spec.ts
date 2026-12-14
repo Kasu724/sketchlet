@@ -12,10 +12,14 @@ async function box(locator: Locator) {
   return bounds
 }
 
-async function startDrag(page: Page, name: string) {
-  const source = await box(tab(page, name))
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2)
+async function startDragFrom(page: Page, locator: Locator, ratio = .5) {
+  const source = await box(locator)
+  await page.mouse.move(source.x + source.width * ratio, source.y + source.height / 2)
   await page.mouse.down()
+}
+
+async function startDrag(page: Page, name: string) {
+  await startDragFrom(page, tab(page, name))
 }
 
 test.beforeEach(async ({ page }) => {
@@ -123,12 +127,86 @@ test('cancels on Escape or outside the workspace and removes the old movement me
 })
 
 async function dragAt(page: Page, locator: Locator, x: number, y: number, ratio = .5) {
-  const from = await box(locator)
-  await page.mouse.move(from.x + from.width * ratio, from.y + from.height / 2)
-  await page.mouse.down()
+  await startDragFrom(page, locator, ratio)
   await page.mouse.move(x, y, { steps: 6 })
   await page.mouse.up()
 }
+
+async function dropPaneAtSeam(page: Page, pane: Locator, panel: Locator, edge: 'top' | 'bottom') {
+  const bounds = await box(panel)
+  const y = edge === 'top' ? bounds.y + 2 : bounds.y + bounds.height + 1
+  await startDragFrom(page, pane.locator(':scope > .pane-bar'))
+  await page.mouse.move(bounds.x + bounds.width / 2, y, { steps: 6 })
+  await expect(preview(page)).toHaveAttribute('data-target', 'seam')
+  await expect(preview(page)).toHaveCSS('background-color', 'rgb(255, 48, 56)')
+  const marker = await box(preview(page))
+  expect(marker.width).toBeCloseTo(bounds.width, 0)
+  expect(marker.height).toBe(3)
+  await page.mouse.up()
+  await expect(preview(page)).toBeHidden()
+}
+
+test('inserts a floating pane between docked panels', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1540 })
+  const groups = dockGroups(page)
+  const floating = workspace(page).locator('.pane.floating')
+
+  await tab(page, 'Tool Property').click()
+  await dragAt(page, groups.nth(1).locator('header'), 660, 160, .95)
+  await expect(floating.getByRole('tab', { selected: true })).toHaveText('Tool Property')
+  await expect(groups).toHaveCount(2)
+
+  await dropPaneAtSeam(page, floating, groups.first(), 'bottom')
+
+  await expect(floating).toHaveCount(0)
+  await expect(groups).toHaveCount(3)
+  await expect(groups.nth(0).getByRole('tab')).toHaveText(['Color'])
+  await expect(groups.nth(1).getByRole('tab')).toHaveText(['Sub Tool', 'Tool Property'])
+  await expect(groups.nth(2).getByRole('tab')).toHaveText(['Brush Size'])
+  await expect(groups.getByRole('tab', { selected: true })).toHaveText(['Color', 'Tool Property', 'Brush Size'])
+})
+
+test('inserts a whole docked stack above a floating panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1540 })
+  const root = workspace(page)
+  const dock = root.locator('.dock.left')
+  const floating = root.locator('.pane.floating')
+  const groups = floating.locator('.panel')
+
+  await dragAt(page, dockGroups(page).first().locator('header'), 660, 160, .95)
+  await expect(floating.getByRole('tab')).toHaveText(['Color'])
+  await tab(page, 'Tool Property').click()
+  await expect(dockGroups(page)).toHaveCount(2)
+
+  await dropPaneAtSeam(page, dock, groups.first(), 'top')
+
+  await expect(dock).toBeHidden()
+  await expect(dockGroups(page)).toHaveCount(0)
+  await expect(floating).toHaveCount(1)
+  await expect(groups).toHaveCount(3)
+  await expect(groups.nth(0).getByRole('tab')).toHaveText(['Sub Tool', 'Tool Property'])
+  await expect(groups.nth(1).getByRole('tab')).toHaveText(['Brush Size'])
+  await expect(groups.nth(2).getByRole('tab')).toHaveText(['Color'])
+  await expect(floating.getByRole('tab', { selected: true })).toHaveText(['Tool Property', 'Brush Size', 'Color'])
+})
+
+test('canceling a pane drag leaves the bar usable for a drop below the last panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  const groups = dockGroups(page)
+  const floating = workspace(page).locator('.pane.floating')
+  await dragAt(page, tab(page, 'Color'), 620, 150)
+  const last = await box(groups.last())
+  await startDragFrom(page, floating.locator('.pane-bar'))
+  await page.mouse.move(last.x + last.width / 2, last.y + last.height - 2)
+  await expect(preview(page)).toHaveAttribute('data-target', 'seam')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(preview(page)).toBeHidden()
+  await expect(floating.getByRole('tab')).toHaveText('Color')
+  await dropPaneAtSeam(page, floating, groups.last(), 'bottom')
+  await expect(floating).toHaveCount(0)
+  await expect(groups.getByRole('tab', { selected: true })).toHaveText(['Sub Tool', 'Brush Size', 'Color'])
+})
 
 test('blank header moves the tab group, pane grip floats and redocks a stack', async ({ page }) => {
   const root = workspace(page)

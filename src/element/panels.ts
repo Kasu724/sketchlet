@@ -55,6 +55,7 @@ ${paneBarStyles}
 .drop:is([data-target=tab], [data-target=seam], [data-target=body]) { border:0 }
 .drop:is([data-target=tab], [data-target=seam]) { background:#ff3038 }
 .drop[data-target=body] { background:rgb(255 48 56 / 30%) }
+.pane.floating[data-dragging] { pointer-events:none }
 .panel-ghost {
   position:absolute; z-index:11; pointer-events:none; display:grid; place-items:center;
   background:#50535c; border:1px solid #868a95; border-radius:3px; opacity:.75;
@@ -216,7 +217,9 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     const { group, panel, kind } = drag
     const source = paneOf(group)
     if (kind === 'pane') {
-      if ('side' in target) {
+      if ('position' in target) {
+        target.group.frame[target.position](...entries(source))
+      } else if ('side' in target) {
         const destination = dock(target.side)
         if (destination === source) return
         collapsePane(destination, false)
@@ -348,8 +351,11 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
 
     const source = drag.group
     const pane = paneOf(source)
-    const hit = drag.kind === 'pane' ? null : shadow.elementFromPoint(x, y)
-    const column = hit?.closest('.pane-body')
+    const stack = drag.kind === 'pane'
+    const hit = shadow.elementFromPoint(x, y)
+    // The outer resize handles can cover the first or last few pixels of a panel.
+    const destination = hit?.closest<HTMLElement>('.pane')
+    const column = destination && !(stack && destination === pane) ? body(destination) : null
     const boundary = column && seam(column, y)
     if (boundary) {
       const { group, position, rect, edge } = boundary
@@ -358,7 +364,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       return { group, position }
     }
 
-    const frame = hit?.closest('.panel')
+    const frame = stack ? null : hit?.closest('.panel')
     const group = [...groups].find(entry => entry.frame === frame)
     const tab = hit?.closest('[role=tab]')
     if (group && tab?.parentElement === group.list) {
@@ -389,7 +395,6 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       return { group, index: 0 }
     }
 
-    const stack = drag.kind === 'pane'
     const origin = (stack ? pane : source.frame).getBoundingClientRect()
     const height = Math.min(area.height, Math.max(120, stack ? origin.height : origin.height + 22))
     const fx = clamp(x - area.left - (drag.x - origin.left), 0, area.width - width)
@@ -407,6 +412,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     moving = undefined
     preview.hidden = true
     ghost.hidden = true
+    if (drag?.kind === 'pane') delete paneOf(drag.group).dataset.dragging
     if (drag?.tab.hasPointerCapture(drag.pointer)) drag.tab.releasePointerCapture(drag.pointer)
   }
   root.addEventListener('pointermove', event => {
@@ -421,6 +427,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     const ghostY = clamp(y + 10, area.top, area.bottom - tab.height)
     place(ghost, area, new DOMRect(ghostX, ghostY, tab.width, tab.height))
     if (!moving.dragging) {
+      if (moving.kind === 'pane') paneOf(moving.group).dataset.dragging = ''
       ghost.textContent = moving.kind === 'pane' ? 'Move pane' : moving.panel.label
       ghost.hidden = false
       moving.dragging = true
