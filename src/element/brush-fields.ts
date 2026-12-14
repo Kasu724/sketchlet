@@ -9,7 +9,7 @@ export interface Field {
   options?: readonly string[]
   range?: [min: number, max: number, unit: string]
 }
-interface Section { name: string; fields: Field[]; note?: string }
+interface Section { name: string; fields: Field[]; note?: string; subsection?: boolean }
 const range = (key: Key, title: string, help: string, min = 0, max = 100, unit = '%'): Field =>
   ({ key, title, help, range: [min, max, unit] })
 const check = (key: Key, title: string, help: string): Field => ({ key, title, help })
@@ -50,7 +50,7 @@ export const sections: Section[] = [
   { name: 'Brush shape', fields: [
     select('shape', 'Tip shape', 'Use a geometric tip or the material loaded below.', ...shape),
   ], note: 'Copy the tip, spray, stroke and texture settings from another brush without replacing its ink or correction settings.' },
-  { name: 'Brush tip', fields: [
+  { name: 'Brush tip', subsection: true, fields: [
     range('hardness', 'Hardness', 'Soften the outer edge of each impression.'),
     range('roundness', 'Roundness', 'Set the thickness of the tip across its short axis.', 1),
     range('angle', 'Angle', 'Rotate the tip around its center.', -180, 180, '°'),
@@ -63,14 +63,14 @@ export const sections: Section[] = [
     range('densityPressure', 'Density by pressure', 'Reduce the ink per impression at lighter pen pressure.'),
     range('densityRandom', 'Random density', 'Vary the amount of ink on individual impressions.'),
   ] },
-  { name: 'Spraying effect', fields: [
+  { name: 'Spraying effect', subsection: true, fields: [
     check('spray', 'Spraying effect', 'Scatter multiple smaller tips across the brush diameter.'),
     range('particleSize', 'Particle size', 'Diameter of each particle relative to brush size.', 1),
     range('particles', 'Particle density', 'Number of particles per impression, subject to the rendering budget.', 1, 32, ''),
     range('deviation', 'Spray deviation', 'Change the distribution of particles around the center.'),
     range('particleAngle', 'Particle rotation', 'Rotate particles within the spray.', 0, 180, '°'),
   ] },
-  { name: 'Stroke', fields: [
+  { name: 'Stroke', subsection: true, fields: [
     range('spacing', 'Spacing', 'Gap between successive impressions as a percentage of the brush diameter.', 1, 500),
     range('gapRandom', 'Random spacing', 'Vary the distance between successive impressions.'),
     check('continuous', 'Continuous spraying', 'Continue depositing ink while you hold the pointer still.'),
@@ -78,7 +78,7 @@ export const sections: Section[] = [
     check('ribbon', 'Ribbon', 'Orient and stretch impressions to follow the line.'),
     check('darkenTips', 'Blend brush tips with Darken', 'Change how overlapping impressions build up on the same stroke.'),
   ] },
-  { name: 'Texture', fields: [
+  { name: 'Texture', subsection: true, fields: [
     select('texture', 'Texture', 'Use a generated grain or load a grayscale image as a repeating pattern.', 'none','paper','canvas','noise','material'),
     range('textureDensity', 'Texture density', 'Increase the influence of the grain.'),
     check('textureInvert', 'Invert texture', 'Exchange the light and dark parts of the texture.'),
@@ -94,16 +94,16 @@ export const sections: Section[] = [
     select('dualMode', 'Mode', 'Combine the two tip masks before applying ink.', 'multiply','add','subtract','darken'),
     range('dualSize', 'Second brush size', 'Scale the second tip relative to the first.', 1, 300),
   ] },
-  { name: '2 - Brush tip', fields: [
+  { name: '2 - Brush tip', subsection: true, fields: [
     select('dualShape', 'Second tip shape', 'Select the shape of the second impression.', ...shape),
     range('dualHardness', 'Second hardness', 'Soften the edge of the second tip.'),
     range('dualRoundness', 'Second roundness', 'Control the thickness of the secondary tip.', 1),
     range('dualAngle', 'Second angle', 'Rotate the secondary tip.', -180, 180, '°'),
     range('dualFlow', 'Second density', 'Adjust the strength of the secondary mask.', 1),
   ] },
-  { name: '2 - Spraying effect', fields: [range('dualSpray', 'Second spray', 'Scatter the second tip within the primary impression.')] },
-  { name: '2 - Stroke', fields: [range('dualSpacing', 'Second spacing', 'Set the spacing of the second tip.', 1, 500)] },
-  { name: '2 - Texture', fields: [range('dualTexture', 'Second grain', 'Add grain to the second brush mask.')] },
+  { name: '2 - Spraying effect', subsection: true, fields: [range('dualSpray', 'Second spray', 'Scatter the second tip within the primary impression.')] },
+  { name: '2 - Stroke', subsection: true, fields: [range('dualSpacing', 'Second spacing', 'Set the spacing of the second tip.', 1, 500)] },
+  { name: '2 - Texture', subsection: true, fields: [range('dualTexture', 'Second grain', 'Add grain to the second brush mask.')] },
   { name: 'Watercolor edge', fields: [
     range('edge', 'Watercolor edge', 'Give the stroke a darker rim. Set the width to zero to turn it off.', 0, 20, 'px'),
     range('edgeOpacity', 'Edge opacity', 'Control how strongly the rim is painted.'),

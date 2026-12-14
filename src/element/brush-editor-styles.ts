@@ -1,12 +1,12 @@
 export const editorStyles = `
 .studio { position:relative }
 .brush-quick { background:var(--surface) }
-.brush-quick .quick-title { display:flex; align-items:center; gap:4px; background:#3a3c42; padding:3px 6px }
+.brush-quick .quick-title { display:flex; align-items:center; gap:4px; background:#3a3c42; padding:2px 5px }
 .quick-title strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; font-weight:500 }
 .quick-title button { width:26px; padding:0 }
 .quick-title svg, .edit-preset svg { width:16px; height:16px }
 .quick-sample { width:100%; display:block; height:42px; background:linear-gradient(90deg,#c6c8cb 50%,#82858b 50%) }
-.quick-fields { padding:0 9px 6px }
+.quick-fields { padding:2px 6px 3px }
 .brush-quick .quick-title button:hover { background:#536887 }
 .brush-quick .quick-title button:focus-visible { outline-offset:0 }
 .brush-editor {
@@ -31,11 +31,12 @@ export const editorStyles = `
 .test-band button { right:5px; min-height:21px }
 .editor-main { display:grid; grid-template-columns:166px minmax(0,1fr); min-height:0 }
 .editor-nav { padding:4px; overflow:auto; background:#36383e; border-right:1px solid var(--line); scrollbar-width:thin }
-.editor-nav button { display:block; text-align:left; padding:2px 7px; width:100%; border-radius:2px; font-size:12px; min-height:23px; white-space:nowrap }
+.editor-nav button { display:block; text-align:left; padding:2px 3px; width:100%; border-radius:2px; font-size:12px; min-height:23px; white-space:nowrap }
+.editor-nav button:where(.subsection) { padding-inline-start:10px }
 .editor-nav button[aria-pressed=true] { background:#596e8c; color:white; border-color:transparent }
 .editor-right { display:flex; flex-direction:column; min-width:0; min-height:0 }
-.editor-body { overflow:auto; flex:1; padding:8px 10px; overscroll-behavior:contain }
-.editor-body h3 { margin:0 0 6px; font-size:12px; font-weight:600; color:white }
+.editor-body { overflow:auto; flex:1; padding:6px 7px; overscroll-behavior:contain }
+.editor-body h3 { margin:0 0 4px; font-size:12px; font-weight:600; color:white }
 .editor-help { min-height:63px; background:#393b41; border-top:1px solid #292a2e; padding:7px 12px; font-size:11.5px; color:#ccced4 }
 .editor-help b { display:block; color:#f0f1f4; font-weight:500; margin-bottom:2px }
 .editor-foot { border-top:1px solid #222429; padding:6px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; justify-content:flex-end; background:#383a40 }
@@ -43,21 +44,28 @@ export const editorStyles = `
 .editor-foot button, .editor-body .aux, .curve-actions button { border-color:#646771; background:#4c4f56; padding:2px 8px; min-height:26px }
 .editor-foot button:hover, .editor-body .aux:hover, .curve-actions button:hover { background:#60646e }
 .editor-foot .save-defaults { background:#526886; border-color:#8299b9 }
-.brush-line { display:grid; grid-template-columns:minmax(0,1fr); min-height:31px; align-items:center; column-gap:8px; border-bottom:1px solid #ffffff1a }
-.editor-body .brush-line { grid-template-columns:24px minmax(0,1fr); min-height:34px }
+.brush-line { display:grid; grid-template-columns:minmax(0,1fr); min-height:28px; align-items:center; column-gap:6px }
+.editor-body .brush-line { grid-template-columns:23px minmax(0,1fr) }
 .brush-line .pin { width:23px; min-height:23px; border:1px solid #696c75; border-radius:2px; display:grid; place-items:center; color:#c7d9f0 }
 .pin svg { width:16px; height:16px }
 .pin[aria-pressed=false]:not(:hover) svg { visibility:hidden }
 .pin[aria-pressed=true] { background:#556985; border-color:#778caa }
-.brush-line .range-setting { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:1px 0; gap:6px }
+.brush-line .range-setting { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px; overflow:clip }
+.brush-line .range-setting label { grid-template-rows:auto 12px }
 .brush-line .range-setting label > span { font-size:11.5px }
+/* Keep keyboard focus on the track, clear of the label above the padded hit area. */
+@media (forced-colors:none) {
+  .brush-line input[type=range]:focus-visible { outline:none }
+  .brush-line input[type=range]:focus-visible::-webkit-slider-runnable-track { outline:2px solid var(--blue); outline-offset:-1px }
+  .brush-line input[type=range]:focus-visible::-moz-range-track { outline:2px solid var(--blue); outline-offset:-1px }
+}
 .brush-line .slider-value { gap:0 }
 .brush-line .slider-value input[type=number] { width:49px; font-variant-numeric:tabular-nums }
-.brush-line .picker, .brush-line .flag { display:flex; gap:6px; align-items:center; padding:4px 0 }
+.brush-line .picker, .brush-line .flag { display:flex; gap:6px; align-items:center; padding:1px 0 }
 .brush-line .picker { justify-content:space-between }
 .brush-line select, .editor-body select { color:inherit; background:#37393e; border-color:#676970; padding:2px 5px; max-width:53%; border-radius:2px }
 .brush-line .flag input { margin:0 3px 0 0 }
-.editor-body .explain { font-size:11.5px; color:#cdd0d8; margin:8px 0; line-height:1.5 }
+.editor-body .explain { font-size:11.5px; color:#cdd0d8; margin:5px 0; line-height:1.4 }
 .editor-body .aux { margin:6px 4px 2px 0 }
 .editor-body .note { display:block; margin-top:6px; color:#e8c797; overflow-wrap:anywhere }
 .editor-body .mask-tools { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:4px 0 }
@@ -72,10 +80,15 @@ export const editorStyles = `
 .mask-list img { display:block; height:30px; width:36px; object-fit:contain; margin:auto }
 .mask-list button:hover { background:#546781 }
 .curve-actions { display:grid; gap:4px }
+@media (pointer:coarse) {
+  .brush-line .range-setting label { grid-template-rows:auto 16px }
+  .brush-line .slider-steps { grid-template-rows:repeat(2,18px) }
+  .brush-line { min-height:32px }
+}
 @container (max-width:600px) {
   .editor-main { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
   .editor-nav { display:flex; gap:3px; border-bottom:1px solid #292a2e }
-  .editor-nav button { width:auto; flex:none; border:1px solid #52555d }
+  .editor-nav button { width:auto; flex:none; padding-inline:7px; border:1px solid #52555d }
   .editor-foot button { font-size:11px; padding:2px 4px }
   .editor-foot output:empty { display:none }
   .editor-help { min-height:50px; font-size:11px; padding:5px 8px }

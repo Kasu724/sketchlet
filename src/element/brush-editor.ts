@@ -337,6 +337,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
   }
   for (const entry of sections) {
     const button = document.createElement('button')
+    if (entry.subsection) button.className = 'subsection'
     button.textContent = entry.name
     button.onclick = () => { section = entry; showSection() }
     nav.append(button)

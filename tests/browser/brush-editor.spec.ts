@@ -27,6 +27,27 @@ test.beforeEach(async ({ page }) => {
   await expect(host(page).locator('canvas')).toBeVisible()
 })
 
+test('brush controls are compact and the two shape groups indent only their child categories', async ({ page }) => {
+  await host(page).getByRole('tab', { name: 'Tool Property' }).click()
+  await prop(page).getByRole('button', { name: 'Sub Tool Detail' }).click()
+  await category(page, 'Ink')
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
+  for (const pane of [prop(page), editor(page)]) {
+    const row = pane.locator('.brush-line').filter({ has: page.getByRole('slider', { name: 'Opacity', exact: true }) })
+    await expect(row).toHaveCSS('border-bottom-width', '0px')
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(coarse ? 36 : 30)
+  }
+
+  const indented = await editor(page).locator('nav button').evaluateAll(buttons => {
+    const inset = (button: Element) => parseFloat(getComputedStyle(button).paddingInlineStart)
+    return buttons.filter(b => inset(b) > inset(buttons[0])).map(b => b.textContent)
+  })
+  expect(indented).toEqual([
+    'Brush tip', 'Spraying effect', 'Stroke', 'Texture',
+    '2 - Brush tip', '2 - Spraying effect', '2 - Stroke', '2 - Texture',
+  ])
+})
+
 test('live test strokes, pressure points, property eyes and saved defaults belong to the selected preset', async ({ page }) => {
   await open(page)
   const win = editor(page)
