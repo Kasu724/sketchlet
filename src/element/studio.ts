@@ -42,6 +42,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   <div class="studio">
     <div class="workspace">
       <aside class="dock left"></aside>
+      <aside class="tools-pane" data-side="left">
+        <div class="pane-bar" title="Drag tools pane" tabindex="-1"></div>
       <div class="rail" role="group" aria-label="Tools">
         ${button('panels', 'Toggle panels')}
         <hr>
@@ -53,6 +55,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
         ${button('settings', 'Brush settings')}${button('size', 'Brush size')}
         <button data-id="color" aria-label="Color wheel" title="Color wheel"><i></i></button>
       </div>
+        <div class="resize" data-edge="e" title="Resize tools pane" tabindex="-1"></div>
+      </aside>
       <div class="stage">
         <div class="bar" role="group" aria-label="Canvas controls">
           ${button('undo', 'Undo', '(Ctrl Z)')}${button('clear', 'Clear')}

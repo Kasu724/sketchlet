@@ -108,3 +108,30 @@ test('rail supports keyboard rearrangement and Escape cancels a drag', async ({ 
   expected.splice(drawGroup, 0, '|', 'eraser')
   expect(await order(page)).toEqual(expected)
 })
+
+test('a wider tools pane wraps groups, supports reordering, floating and docking', async ({ page }) => {
+  const pane = page.locator('.tools-pane')
+  const drag = async (target: Locator, x: number, y: number) => {
+    const bounds = (await target.boundingBox())!
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x, y, { steps: 10 })
+    await page.mouse.up()
+  }
+  const initial = (await pane.boundingBox())!
+  await drag(pane.locator('.resize'), initial.x + 190, 200)
+  expect((await pane.boundingBox())!.width).toBeGreaterThan(170)
+  const pen = (await tool(page, 'pen').boundingBox())!
+  expect((await tool(page, 'eraser').boundingBox())!.y).toBe(pen.y)
+  await drag(tool(page, 'eraser'), pen.x + 5, pen.y + 12)
+  const items = await order(page)
+  expect(items.indexOf('eraser')).toBe(items.indexOf('pen') - 1)
+  await drag(pane.locator('.pane-bar'), 730, 145)
+  await expect(pane).toHaveAttribute('data-side', 'free')
+  await drag(pane.locator('.pane-bar'), 1270, 200)
+  await expect(pane).toHaveAttribute('data-side', 'right')
+  expect((await pane.boundingBox())!.x).toBeGreaterThan(1000)
+  await page.getByRole('button', { name: 'Reset panels' }).click()
+  await expect(pane).toHaveAttribute('data-side', 'left')
+  expect((await pane.boundingBox())!.width).toBe(initial.width)
+})

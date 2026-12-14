@@ -54,8 +54,8 @@ export const panelStyles = `
 .resize[data-edge=se] { right:-3px; bottom:-3px; width:12px; height:12px; cursor:nwse-resize }
 .panel > .resize { bottom:0; height:4px }
 @container (min-width:720px) {
-  .dock { max-width:calc(100cqw - 300px) }
-  .workspace[data-split] .dock { max-width:calc(50cqw - 130px) }
+  .dock { max-width:min(100cqw - 300px, 58cqw) }
+  .workspace[data-split] .dock { max-width:min(50cqw - 130px, 30cqw) }
 }
 @container (max-width:719px) {
   .pane.dock { position:absolute }
@@ -137,7 +137,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       const x = rect.left - area.left, y = rect.top - area.top
       const free = floating(element)
       const max = root.clientWidth < 720 ? area.width - 50 :
-        root.hasAttribute('data-split') ? area.width / 2 - 130 : area.width - 300
+        root.hasAttribute('data-split') ? Math.min(area.width / 2 - 130, area.width * .3) : Math.min(area.width - 300, area.width * .58)
       handle.setPointerCapture(pointerId)
       sizing = {
         pointer: pointerId, handle,

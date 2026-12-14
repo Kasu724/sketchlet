@@ -1,5 +1,23 @@
 export const railStyles = `
-.rail { position:relative; overscroll-behavior:contain }
+.tools-pane { position:relative; display:flex; flex:none; flex-direction:column; width:var(--tools-width,44px); background:var(--base); z-index:3 }
+.tools-pane > .pane-bar::after { display:none }
+.tools-pane .rail { position:relative; overscroll-behavior:contain; flex:auto; display:grid;
+  grid-template-columns:repeat(auto-fill,34px); align-content:start; justify-content:center }
+.tools-pane .rail hr { grid-column:1/-1; margin:3px auto; width:calc(100% - 8px) }
+.tools-pane[data-moving] { outline:2px solid var(--blue); outline-offset:-2px }
+.rail-insertion[data-across] { width:2px; height:26px }
+@container (min-width:720px) {
+  .tools-pane:not([data-side=free]) { max-width:clamp(80px,100cqw - 670px,260px) }
+  .tools-pane[data-side=free] {
+    position:absolute; z-index:7; box-shadow:0 6px 24px #0006; border-radius:3px;
+    left:clamp(0px,var(--tools-x),100% - var(--tools-width,44px)); top:clamp(0px,var(--tools-y),100% - 100px);
+    max-height:calc(100% - clamp(0px,var(--tools-y),100% - 100px))
+  }
+}
+@container (max-width:719px) {
+  .tools-pane { width:44px; order:-1 }
+  .tools-pane > :is(.resize,.pane-bar) { display:none }
+}
 .rail > button { touch-action:none }
 .rail > button[data-rail-dragging] { opacity:.55; cursor:grabbing }
 .rail-insertion { position:absolute; z-index:1; left:50%; width:26px; height:2px;
@@ -10,7 +28,7 @@ export const railStyles = `
 
 type Position = 'before' | 'after' | 'top' | 'bottom' | 'divider'
 type Placement = { anchor: Element; position: Position }
-type Drop = Placement & { y: number }
+type Drop = Placement & { y: number; x?: number }
 type Pointer = {
   id: number
   tool: HTMLButtonElement
@@ -25,7 +43,74 @@ type Pointer = {
 const buttonSelector = 'button[data-id]'
 const isDivider = (node: Element | null) => node?.localName === 'hr'
 
+function toolPane(rail: HTMLElement) {
+  const pane = rail.parentElement!
+  const workspace = pane.parentElement!
+  const stage = workspace.querySelector<HTMLElement>('.stage')!
+  const grip = pane.querySelector<HTMLElement>('.pane-bar')!
+  const edge = pane.querySelector<HTMLElement>('.resize')!
+  let drag: { handle: HTMLElement; id: number; initial: string; side: string } | undefined
+
+  function dock(side: string) {
+    pane.dataset.side = side
+    edge.dataset.edge = side === 'right' ? 'w' : 'e'
+    if (side === 'right') stage.after(pane)
+    else stage.before(pane)
+  }
+  function stop(revert = true) {
+    if (!drag) return
+    const { handle, id, initial, side } = drag
+    drag = undefined
+    handle.onpointermove = null
+    if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id)
+    if (revert) {
+      pane.style.cssText = initial
+      pane.dataset.side = side
+    } else if (handle === grip) dock(pane.dataset.side!)
+    delete pane.dataset.moving
+  }
+  for (const handle of [grip, edge]) {
+    handle.onpointerdown = event => {
+      if (drag || !event.isPrimary || event.button || workspace.clientWidth < 720) return
+      event.preventDefault()
+      handle.focus({ preventScroll: true })
+      handle.setPointerCapture(event.pointerId)
+      const area = workspace.getBoundingClientRect()
+      const rect = pane.getBoundingClientRect()
+      const side = pane.dataset.side!
+      drag = { handle, id: event.pointerId, initial: pane.style.cssText, side }
+      handle.onpointermove = move => {
+        if (drag?.id !== move.pointerId) return
+        const dx = move.clientX - event.clientX
+        const dy = move.clientY - event.clientY
+        if (handle === edge) {
+          const w = rect.width + (side === 'right' ? -dx : dx)
+          pane.style.setProperty('--tools-width', Math.max(44, Math.min(260, w)) + 'px')
+          return
+        }
+        if (!pane.hasAttribute('data-moving') && Math.hypot(dx, dy) < 5) return
+        pane.dataset.moving = ''
+        const x = move.clientX - area.left
+        const left = workspace.querySelector<HTMLElement>('.dock.left')!.offsetWidth
+        const right = area.width - workspace.querySelector<HTMLElement>('.dock.right')!.offsetWidth
+        pane.dataset.side = x <= left + 30 ? 'left' : x >= right - 30 ? 'right' : 'free'
+        pane.style.setProperty('--tools-x', rect.left - area.left + dx + 'px')
+        pane.style.setProperty('--tools-y', rect.top - area.top + dy + 'px')
+      }
+    }
+    handle.onpointerup = event => { if (event.pointerId === drag?.id) stop(false) }
+    handle.onlostpointercapture = handle.onpointercancel = event => { if (event.pointerId === drag?.id) stop() }
+    handle.onkeydown = event => { if (event.key === 'Escape') stop() }
+  }
+  return { cancel: stop, reset() {
+    stop()
+    pane.style.cssText = ''
+    dock('left')
+  } }
+}
+
 export function toolRail(rail: HTMLElement): { reset(): void; cancel(): void } {
+  const pane = toolPane(rail)
   const items = () => [...rail.children].filter(node => node.matches(`${buttonSelector}, hr`))
   const initial = items()
   const create = (tag: string) => rail.ownerDocument.createElement(tag)
@@ -54,6 +139,7 @@ export function toolRail(rail: HTMLElement): { reset(): void; cancel(): void } {
   function targetAt(x: number, y: number, tool: HTMLButtonElement, area: DOMRect): Drop | undefined {
     if (x < area.left || x > area.right || y < area.top || y > area.bottom) return
     const rows = items().map(anchor => ({ anchor, rect: anchor.getBoundingClientRect() }))
+    const wide = rail.clientWidth >= 78
     const first = rows[0], last = rows[rows.length - 1]
     if (y < first.rect.top) return { anchor: first.anchor, position: 'top', y: first.rect.top - 3 }
     if (y > last.rect.bottom) return { anchor: last.anchor, position: 'bottom', y: last.rect.bottom + 3 }
@@ -61,7 +147,12 @@ export function toolRail(rail: HTMLElement): { reset(): void; cancel(): void } {
       if (isDivider(anchor)) {
         if (y >= rect.top - 3 && y <= rect.bottom + 3) return { anchor, position: 'divider', y: rect.top + rect.height / 2 }
       } else if (y <= rect.bottom + 2) {
+        if (wide && (x < rect.left - 1 || x > rect.right + 1)) continue
         if (anchor === tool) return
+        if (wide) {
+          const before = x < rect.left + rect.width / 2
+          return { anchor, position: before ? 'before' : 'after', x: before ? rect.left - 1 : rect.right + 1, y: rect.top + rect.height / 2 }
+        }
         return y < rect.top + rect.height / 2 ? { anchor, position: 'before', y: rect.top - 1 }
           : { anchor, position: 'after', y: rect.bottom + 1 }
       }
@@ -109,6 +200,8 @@ export function toolRail(rail: HTMLElement): { reset(): void; cancel(): void } {
     indicator.hidden = !drop
     if (!drop) return
     indicator.toggleAttribute('data-section', drop.position !== 'before' && drop.position !== 'after')
+    indicator.toggleAttribute('data-across', drop.x !== undefined)
+    indicator.style.left = drop.x === undefined ? '' : (drop.x - area.left - rail.clientLeft) + 'px'
     indicator.style.top = `${drop.y - area.top - rail.clientTop + rail.scrollTop}px`
   }
 
@@ -138,6 +231,7 @@ export function toolRail(rail: HTMLElement): { reset(): void; cancel(): void } {
   }
 
   function cancel() {
+    pane.cancel()
     if (!pointer) return
     suppressClick = true
     release()
@@ -227,6 +321,7 @@ export function toolRail(rail: HTMLElement): { reset(): void; cancel(): void } {
 
   return { cancel, reset() {
     cancel()
+    pane.reset()
     rail.replaceChildren(...initial, indicator, status)
     rail.scrollTop = 0
     status.textContent = 'Default tool order restored.'
