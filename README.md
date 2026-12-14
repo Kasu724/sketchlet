@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.3.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.4.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -44,9 +44,10 @@ Register the element as above. Studio uses the height you give it, defaulting to
 
 - Drag a panel tab over the left or right half of another tab. The red vertical line shows exactly where it will go, including within its own group. Drop on a shaded panel body to make the dragged tab first.
 - A horizontal line across the dock inserts a panel above, below, or between panels. Drop over the canvas to float, or at the outer left or right edge to dock. Escape cancels a drag.
-- Grab the empty part of a tab header to move the whole tab group. Drag the grip bar above the stack to move the entire pane. Dropping a stack on an occupied side swaps the two stacks.
+- Grab the empty part of a tab header to move the whole tab group. Drag the empty middle of the top bar to move the entire pane. Dropping a stack on an occupied side swaps the two stacks.
+- Click the double arrows on the left of a pane’s top bar to collapse it. Click again to restore its width. Drag the three vertical lines on the right to resize the pane, or focus the lines and use the left and right arrow keys.
 - Drag the inner edge of a dock to change its width or a panel's bottom edge to change its height. Floating panes have four resize edges and a bottom-right corner grip. The brush size grid wraps with the pane.
-- On desktop, drag the grip above the tools to float them or dock them beside either side of the drawing area. Drag the tool strip's inner edge to make room for multiple columns. In a wide strip, insert tools to the left or right of an icon.
+- On desktop, drag the middle of the bar above the tools to float them or dock them beside either side of the drawing area. Drag the tool strip's inner edge to make room for multiple columns. In a wide strip, insert tools to the left or right of an icon.
 - Drag a vertical toolbar icon above or below another tool. A thin line inserts it in that group. The thicker line on a separator or beyond the first or last tool creates a separate group. On a scrollable touch toolbar, hold a tool briefly before dragging. With a tool focused, use Alt + ↑/↓ to move it or Alt + Shift + ↑/↓ to create a group.
 - Reset panels restores the initial layout and tool order. On narrow screens use Toggle panels to show or hide the panels.
 
@@ -241,7 +242,7 @@ This reader loads versions 1–4. Older releases cannot open version 4. Undoing 
 
 Minimum targets are Chrome and Edge 105, Android Chrome 105, Firefox 110, Safari and iOS Safari 16.4. These are design targets for native custom elements, Pointer Events, ResizeObserver and modern CSS. Coalesced events are optional. Browser automation covers current Playwright Chromium, Firefox and WebKit engines. Real mobile and pen hardware require separate checks.
 
-Toolbar actions and settings support the keyboard. Moving and resizing panes requires a pointer. Ctrl/Cmd+Z is scoped to the focused Studio canvas or non-editable compact widget controls. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
+Toolbar actions and settings support the keyboard. Moving panes and adjusting their height requires a pointer. Ctrl/Cmd+Z is scoped to the focused Studio canvas or non-editable compact widget controls. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
 
 ## License
 

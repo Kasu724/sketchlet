@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-rc.4 · Local candidate
+
+- Added independent collapse arrows and three-line resize grips to pane headers. Drag the middle to move the pane. The tools pane also supports resizing from all four edges when floating.
+
 ## 0.2.0-rc.3 · Local candidate
 
 - Separate zoom and rotation resets. Drag horizontally with Zoom to change magnification.
