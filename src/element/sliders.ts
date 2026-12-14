@@ -1,10 +1,10 @@
 export const sliderStyles = `
 .properties > .range-setting, .size-control.range-setting {
   display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:12px; align-items:center;
-  min-height:36px; padding:2px 0; border-bottom:1px solid #ffffff20;
+  min-height:33px; padding:1px 0; border-bottom:1px solid #ffffff20;
 }
 .size-control.range-setting { padding-inline:9px }
-.range-setting label { display:grid; min-width:0; grid-template-rows:auto 19px; align-items:center }
+.range-setting label { display:grid; min-width:0; grid-template-rows:auto 16px; align-items:center }
 .range-setting label > span { line-height:1.2 }
 .range-setting input[type=range] {
   appearance:none; -webkit-appearance:none; width:100%; height:24px;

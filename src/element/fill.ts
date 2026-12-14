@@ -58,7 +58,7 @@ function settings(enclose: boolean) {
     <div class="fill-row"><label><input type="checkbox" data-gap checked> Close gap</label>
       <span class="gap-levels">${[1,2,3,4,5].map(n => `<button aria-label="Close gaps of ${n} px" title="${n} px"></button>`).join('')}</span></div>
     ${slider('Tolerance', 0, 100, enclose ? 30 : 10, '%')}
-    ${slider('Area scaling', -10, 10, 0, 'px')}
+    ${slider('Area scaling', -10, 10, 1, 'px')}
     ${slider('Opacity', 1, 100, 100, '%')}
     <label class="fill-row"><input type="checkbox" data-aa checked>Anti-aliasing</label>`
   const [tolerance, expand, opacity] = root.querySelectorAll<HTMLInputElement>('input[type=range]')

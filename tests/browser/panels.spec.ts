@@ -71,7 +71,7 @@ test('highlights only the panel body and inserts as its first tab', async ({ pag
 })
 
 test('shows narrow dock seams and inserts above, between, and below panels', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 1200 })
+  await page.setViewportSize({ width: 1280, height: 1540 })
   const groups = dockGroups(page)
   const labels = groups.locator('[aria-selected=true]')
   const first = await box(groups.first())
@@ -96,7 +96,7 @@ test('shows narrow dock seams and inserts above, between, and below panels', asy
   await expect(labels).toHaveText(['Sub Tool', 'Brush Size', 'Tool Property', 'Color'])
 })
 
-test('cancels on Escape or outside the workspace and keeps menu grouping available', async ({ page }) => {
+test('cancels on Escape or outside the workspace and removes the old movement menu', async ({ page }) => {
   const subTool = await box(tab(page, 'Sub Tool'))
   await startDrag(page, 'Color')
   await page.mouse.move(subTool.x + subTool.width * .75, subTool.y + subTool.height / 2)
@@ -119,8 +119,61 @@ test('cancels on Escape or outside the workspace and keeps menu grouping availab
   await expect(groups).toHaveCount(3)
   await expect(groups.first().getByRole('tab')).toHaveText('Color')
 
-  const menu = groups.first().getByRole('combobox', { name: 'Move panel' })
-  await menu.focus()
-  await menu.selectOption({ label: 'Tab with Sub Tool' })
-  await expect(groups.first().getByRole('tab')).toHaveText(['Sub Tool', 'Tool Property', 'Color'])
+  await expect(workspace(page).locator('header select')).toHaveCount(0)
+})
+
+async function dragAt(page: Page, locator: Locator, x: number, y: number, ratio = .5) {
+  const from = await box(locator)
+  await page.mouse.move(from.x + from.width * ratio, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x, y, { steps: 6 })
+  await page.mouse.up()
+}
+
+test('blank header moves the tab group, pane grip floats and redocks a stack', async ({ page }) => {
+  const root = workspace(page)
+  const group = dockGroups(page).nth(1)
+  await tab(page, 'Tool Property').click()
+  await dragAt(page, group.locator('header'), 660, 160, .95)
+  const floating = root.locator('.floating')
+  await expect(floating.getByRole('tab')).toHaveText(['Sub Tool', 'Tool Property'])
+  await expect(floating.getByRole('tab', { name: 'Tool Property' })).toHaveAttribute('aria-selected', 'true')
+  await dragAt(page, floating.locator('.pane-bar'), 1270, 300)
+  await expect(root.locator('.right [role=tab]')).toHaveText(['Sub Tool', 'Tool Property'])
+  await dragAt(page, root.locator('.left .pane-bar'), 550, 100)
+  await expect(floating.locator('.panel')).toHaveCount(2)
+  await expect(floating.getByRole('tab')).toHaveText(['Color', 'Brush Size'])
+  await dragAt(page, floating.locator('.pane-bar'), 6, 200)
+  await expect(dockGroups(page)).toHaveCount(2)
+  await expect(floating).toHaveCount(0)
+  await dragAt(page, root.locator('.left .pane-bar'), 1270, 200)
+  await expect(root.locator('.left [role=tab]')).toHaveText(['Sub Tool', 'Tool Property'])
+  await expect(root.locator('.right [role=tab]')).toHaveText(['Color', 'Brush Size'])
+})
+
+test('resize the dock, panel and floating edges and restore defaults', async ({ page }) => {
+  const root = workspace(page)
+  const dock = root.locator('.left')
+  const color = dockGroups(page).first()
+  const initial = await box(dock)
+  const resize = async (item: Locator, edge: string, dx: number, dy: number) => {
+    const handle = item.locator(':scope > [data-edge=' + edge + ']')
+    const rect = await box(handle)
+    await dragAt(page, handle, rect.x + rect.width / 2 + dx, rect.y + rect.height / 2 + dy)
+  }
+  await resize(dock, 'e', 115, 0)
+  expect((await box(dock)).width).toBeCloseTo(initial.width + 115, -1)
+  const previous = await box(color)
+  await resize(color, 'panel', 0, -80)
+  expect((await box(color)).height).toBeCloseTo(previous.height - 80, -1)
+  await dragAt(page, color.locator('header'), 640, 160, .7)
+  const floating = root.locator('.floating')
+  const before = await box(floating)
+  await resize(floating, 'se', 80, 65)
+  const after = await box(floating)
+  expect(after.width).toBeCloseTo(before.width + 80, -1)
+  expect(after.height).toBeCloseTo(before.height + 65, -1)
+  await root.getByRole('button', { name: 'Reset panels' }).click()
+  expect((await box(dock)).width).toBe(initial.width)
+  await expect(floating).toHaveCount(0)
 })

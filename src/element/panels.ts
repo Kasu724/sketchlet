@@ -2,18 +2,64 @@ type Side = 'left' | 'right'
 interface Panel { label: string; content: HTMLElement }
 interface Group { frame: HTMLElement; list: HTMLElement; panels: Panel[]; active: Panel }
 type Drop = { group: Group; index: number } | { group: Group; position: 'before' | 'after' } |
-  { side: Side } | { x: number; y: number }
+  { side: Side } | { rect: DOMRect }
 interface Drag {
   pointer: number
   group: Group
   panel: Panel
-  tab: HTMLButtonElement
+  kind: 'tab' | 'group' | 'pane'
+  tab: HTMLElement
   x: number
   y: number
   dragging: boolean
 }
 
 export const panelStyles = `
+.pane {
+  display:flex; flex-direction:column; position:relative; overflow:visible;
+  width:min(var(--pane-width, var(--side)), 100cqw - 50px);
+}
+.pane-body { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain }
+.pane-bar {
+  background:#35373c; color:#949aa5; cursor:grab; flex:0 0 19px; touch-action:none;
+  border-bottom:1px solid #242529; display:flex; align-items:center; justify-content:center
+}
+.pane-bar::before, .pane-bar::after {
+  content:""; width:9px; height:9px; margin-inline:8px;
+  background:repeating-linear-gradient(to right,currentColor 0 1px,transparent 1px 3px)
+}
+.pane-bar::after { margin-left:auto }
+.pane-bar:hover, .panel header:hover { background-color:#3c3f46; color:#d8dfeb }
+.pane-bar:active, .panel header:active { cursor:grabbing }
+.panel header { cursor:grab; touch-action:none; flex:none }
+.panel [role=tablist] { max-width:calc(100% - 22px) }
+.pane .panel { position:relative; display:flex; flex-direction:column }
+.pane .panel > :not(header,.resize) { min-height:0; overflow:auto }
+.pane .panel:only-child { height:100%!important }
+.pane .panel:only-child > .resize { display:none }
+.pane.floating {
+  position:absolute; height:var(--pane-height,auto); max-height:100%;
+  left:clamp(0px,var(--x),100% - min(var(--pane-width, var(--side)), 100cqw - 50px));
+  top:clamp(0px,var(--y),100% - min(100%,var(--pane-height,100px)));
+}
+.resize { position:absolute; touch-action:none; z-index:4 }
+.resize:hover, .resize:active { background:#a8caff70 }
+.resize[data-edge=e], .resize[data-edge=w] { top:0; bottom:0; width:6px; cursor:ew-resize }
+.resize[data-edge=e] { right:-3px }
+.resize[data-edge=w] { left:-3px }
+.resize[data-edge=n], .resize[data-edge=s], .panel > .resize {
+  left:0; right:0; height:6px; bottom:-3px; cursor:ns-resize
+}
+.resize[data-edge=n] { top:-3px; bottom:auto }
+.resize[data-edge=se] { right:-3px; bottom:-3px; width:12px; height:12px; cursor:nwse-resize }
+.panel > .resize { bottom:0; height:4px }
+@container (min-width:720px) {
+  .dock { max-width:calc(100cqw - 300px) }
+  .workspace[data-split] .dock { max-width:calc(50cqw - 130px) }
+}
+@container (max-width:719px) {
+  .pane.dock { position:absolute }
+}
 .drop:is([data-target=tab], [data-target=seam], [data-target=body]) { border:0 }
 .drop:is([data-target=tab], [data-target=seam]) { background:#ff3038 }
 .drop[data-target=body] { background:rgb(255 48 56 / 30%) }
@@ -58,46 +104,162 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     })
   }
 
-  function float(group: Group, x: number, y: number) {
-    const frame = group.frame
-    root.append(frame)
-    frame.classList.add('floating')
-    frame.style.setProperty('--x', clamp(x, 0, root.clientWidth - frame.offsetWidth) + 'px')
-    frame.style.setProperty('--y', clamp(y, 0, root.clientHeight - frame.offsetHeight) + 'px')
+  const body = (pane: HTMLElement) => pane.querySelector<HTMLElement>('.pane-body')!
+  const paneOf = (group: Group) => group.frame.closest<HTMLElement>('.pane')!
+  const entries = (pane: HTMLElement) => [...body(pane).children] as HTMLElement[]
+  const floating = (pane: HTMLElement) => pane.classList.contains('floating')
+  let sizing: { pointer: number; handle: HTMLElement; update(x: number, y: number): void; restore(): void } | undefined
+
+  function clean() {
+    for (const pane of root.querySelectorAll<HTMLElement>('.pane')) {
+      const empty = !body(pane).childElementCount
+      if (empty && floating(pane)) pane.remove()
+      else pane.hidden = empty
+    }
+    root.toggleAttribute('data-split', !left.hidden && !right.hidden)
   }
 
-  function move(group: Group, panel: Panel, target: Drop) {
+  function resizeHandle(element: HTMLElement, edge: string) {
+    const handle = document.createElement('div')
+    handle.className = 'resize'
+    handle.dataset.edge = edge
+    handle.title = edge === 'panel' ? 'Resize panel' : 'Resize pane'
+    element.append(handle)
+    handle.tabIndex = -1
+    handle.onpointerdown = event => {
+      if (!event.isPrimary || event.button || moving || sizing) return
+      event.preventDefault()
+      handle.focus({ preventScroll: true })
+      const { clientX, clientY, pointerId } = event
+      const initial = element.style.cssText
+      const area = root.getBoundingClientRect()
+      const rect = element.getBoundingClientRect()
+      const x = rect.left - area.left, y = rect.top - area.top
+      const free = floating(element)
+      const max = root.clientWidth < 720 ? area.width - 50 :
+        root.hasAttribute('data-split') ? area.width / 2 - 130 : area.width - 300
+      handle.setPointerCapture(pointerId)
+      sizing = {
+        pointer: pointerId, handle,
+        restore() { element.style.cssText = initial },
+        update(cx, cy) {
+          const dx = cx - clientX, dy = cy - clientY
+          if (edge === 'panel') {
+            element.style.height = clamp(rect.height + dy, 64, area.height - 20) + 'px'
+            return
+          }
+          if (edge.includes('e') || edge === 'w') {
+            const west = edge === 'w'
+            const limit = free ? (west ? x + rect.width : area.width - x) : max
+            const width = clamp(rect.width + (west ? -dx : dx), 205, limit)
+            element.style.setProperty('--pane-width', width + 'px')
+            if (free && west) element.style.setProperty('--x', x + rect.width - width + 'px')
+          }
+          if (edge.includes('s') || edge === 'n') {
+            const north = edge === 'n'
+            const height = clamp(rect.height + (north ? -dy : dy), 94, north ? y + rect.height : area.height - y)
+            element.style.setProperty('--pane-height', height + 'px')
+            if (north) element.style.setProperty('--y', y + rect.height - height + 'px')
+          }
+        },
+      }
+    }
+  }
+
+  function start(event: PointerEvent, group: Group, kind: Drag['kind'], panel = group.active) {
+    if (!event.isPrimary || event.button || moving || sizing) return
+    event.preventDefault()
+    const tab = event.currentTarget as HTMLElement
+    tab.focus({ preventScroll: true })
+    if (kind === 'tab') activate(group, panel)
+    moving = { pointer: event.pointerId, group, panel, kind, tab, x: event.clientX, y: event.clientY, dragging: false }
+    tab.setPointerCapture(event.pointerId)
+  }
+
+  function prepare(pane: HTMLElement) {
+    pane.classList.add('pane')
+    pane.innerHTML = '<div class="pane-bar" tabindex="-1" title="Drag entire pane"></div><div class="pane-body"></div>'
+    const bar = pane.querySelector<HTMLElement>('.pane-bar')!
+    bar.onpointerdown = event => {
+      const group = [...groups].find(g => g.frame === body(pane).firstElementChild)
+      if (group) start(event, group, 'pane')
+    }
+    if (floating(pane)) {
+      pane.onpointerdown = () => {
+        for (const item of root.querySelectorAll<HTMLElement>('.floating')) item.style.zIndex = ''
+        pane.style.zIndex = '6'
+      }
+      for (const edge of ['e','s','w','n','se']) resizeHandle(pane, edge)
+    } else resizeHandle(pane, pane === left ? 'e' : 'w')
+  }
+  prepare(left)
+  prepare(right)
+
+  function float(frames: HTMLElement[], rect: DOMRect) {
+    const pane = document.createElement('aside')
+    pane.className = 'floating'
+    prepare(pane)
+    root.append(pane)
+    body(pane).append(...frames)
+    pane.style.setProperty('--pane-width', rect.width + 'px')
+    pane.style.setProperty('--pane-height', rect.height + 'px')
+    pane.style.setProperty('--x', rect.x + 'px')
+    pane.style.setProperty('--y', rect.y + 'px')
+  }
+
+  function move(drag: Drag, target: Drop) {
+    const { group, panel, kind } = drag
+    const source = paneOf(group)
+    if (kind === 'pane') {
+      if ('side' in target) {
+        const destination = dock(target.side)
+        if (destination === source) return
+        const previous = entries(destination)
+        const width = destination.style.getPropertyValue('--pane-width')
+        body(destination).append(...entries(source))
+        body(source).append(...previous)
+        destination.style.setProperty('--pane-width', source.offsetWidth + 'px')
+        if (!floating(source)) source.style.setProperty('--pane-width', width)
+      } else if ('rect' in target) {
+        if (floating(source)) {
+          source.style.setProperty('--x', target.rect.x + 'px')
+          source.style.setProperty('--y', target.rect.y + 'px')
+        } else float(entries(source), target.rect)
+      }
+      return
+    }
+    const whole = kind === 'group' || group.panels.length === 1
     if ('group' in target && target.group === group) {
+      if (whole) return
       if ('index' in target) {
         const from = group.panels.indexOf(panel)
         const to = target.index > from ? target.index - 1 : target.index
-        if (from !== to) {
-          group.panels.splice(from, 1)
-          group.panels.splice(to, 0, panel)
-          tabs(group, panel)
-        }
+        group.panels.splice(from, 1)
+        group.panels.splice(to, 0, panel)
+        tabs(group, panel)
         return
       }
-      if (group.panels.length === 1) return
     }
-
-    const rest = group.panels.filter(p => p !== panel)
-    if (!rest.length) {
-      group.frame.remove()
-      groups.delete(group)
-    } else {
+    const items = whole ? group.panels : [panel]
+    if (!whole) {
+      group.panels = group.panels.filter(p => p !== panel)
       panel.content.remove()
-      group.panels = rest
-      tabs(group, rest[0])
+      tabs(group, group.panels[0])
     }
     if ('index' in target) {
-      target.group.panels.splice(target.index, 0, panel)
-      target.group.frame.append(panel.content)
+      if (whole) {
+        group.frame.remove()
+        groups.delete(group)
+      }
+      target.group.panels.splice(target.index, 0, ...items)
+      target.group.frame.append(...items.map(p => p.content))
       tabs(target.group, panel)
-    } else if ('position' in target) {
-      target.group.frame[target.position](make([panel]).frame)
-    } else if ('side' in target) dock(target.side).append(make([panel]).frame)
-    else float(make([panel]), target.x, target.y)
+    } else {
+      const frame = whole ? group.frame : make(items).frame
+      if ('position' in target) target.group.frame[target.position](frame)
+      else if ('side' in target) body(dock(target.side)).append(frame)
+      else float([frame], target.rect)
+    }
   }
 
   function tabs(group: Group, selected: Panel) {
@@ -116,14 +278,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
         activate(group, group.panels[i])
         ;(group.list.children[i] as HTMLElement).focus()
       })
-      tab.addEventListener('pointerdown', event => {
-        if (!event.isPrimary || event.button || moving) return
-        event.preventDefault()
-        activate(group, panel)
-        tab.focus({ preventScroll: true })
-        moving = { pointer: event.pointerId, group, panel, tab, x: event.clientX, y: event.clientY, dragging: false }
-        tab.setPointerCapture(event.pointerId)
-      })
+      tab.addEventListener('pointerdown', event => start(event, group, 'tab', panel))
       group.list.append(tab)
     })
     activate(group, selected)
@@ -132,41 +287,15 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
   function make(items: Panel[]): Group {
     const frame = document.createElement('section')
     frame.className = 'panel'
-    frame.innerHTML = '<header><div role="tablist"></div><select title="Move panel"><option value="">•••</option></select></header>'
+    frame.innerHTML = '<header tabindex="-1" title="Drag empty space to move panel"><div role="tablist"></div></header>'
     const list = frame.querySelector<HTMLElement>('[role=tablist]')!
-    const menu = frame.querySelector('select')!
     const group = { frame, list, panels: items, active: items[0] }
-    const choices = new Map<string, Drop>()
-    const fill = () => {
-      menu.length = 1
-      choices.clear()
-      function option(label: string, target: Drop) {
-        choices.set(label, target)
-        menu.add(new Option(label, label))
-      }
-      option('Float panel', { x: root.clientWidth / 2 - 80, y: 20 })
-      option('Dock left', { side: 'left' })
-      option('Dock right', { side: 'right' })
-      for (const other of groups) {
-        if (group !== other) option('Tab with ' + other.active.label, { group: other, index: other.panels.length })
-      }
+    frame.querySelector('header')!.onpointerdown = event => {
+      if (!(event.target as Element).closest('[role=tab]')) start(event, group, 'group')
     }
-    menu.addEventListener('focus', fill)
-    menu.addEventListener('pointerdown', fill)
-    menu.addEventListener('change', () => {
-      const target = choices.get(menu.value)
-      menu.selectedIndex = 0
-      if (target && (!('group' in target) || groups.has(target.group))) move(group, group.active, target)
-    })
-    menu.setAttribute('aria-label', 'Move panel')
     tabs(group, items[0])
     frame.append(...items.map(p => p.content))
-    frame.addEventListener('pointerdown', () => {
-      if (frame.classList.contains('floating')) {
-        for (const entry of groups) entry.frame.style.zIndex = ''
-        frame.style.zIndex = '6'
-      }
-    })
+    resizeHandle(frame, 'panel')
     groups.add(group)
     return group
   }
@@ -202,18 +331,20 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     show(area, new DOMRect(left, rect.top, line, rect.height), 'tab')
   }
 
-  function drop(area: DOMRect, x: number, y: number, source: Group): Drop | undefined {
+  function drop(area: DOMRect, x: number, y: number, drag: Drag): Drop | undefined {
     if (x < area.left || x >= area.right || y < area.top || y >= area.bottom) {
       preview.hidden = true
       return
     }
 
-    const hit = shadow.elementFromPoint(x, y)
-    const column = hit?.closest('.dock')
+    const source = drag.group
+    const pane = paneOf(source)
+    const hit = drag.kind === 'pane' ? null : shadow.elementFromPoint(x, y)
+    const column = hit?.closest('.pane-body')
     const boundary = column && seam(column, y)
     if (boundary) {
       const { group, position, rect, edge } = boundary
-      const top = clamp(edge - line / 2, area.top, area.bottom - line)
+      const top = clamp(edge - line / 2, column!.getBoundingClientRect().top, area.bottom - line)
       show(area, new DOMRect(rect.left, top, rect.width, line), 'seam')
       return { group, position }
     }
@@ -228,7 +359,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       return { group, index: Array.from(group.list.children).indexOf(tab) + Number(after) }
     }
 
-    const width = Math.min(282, area.width)
+    const width = Math.max(1, Math.min(pane.offsetWidth, area.width - 50))
     if (x < area.left + dockRange || x > area.right - dockRange) {
       const side = x < area.left + dockRange ? 'left' : 'right'
       show(area, new DOMRect(side === 'left' ? area.left : area.right - width, area.top, width, area.height),
@@ -236,7 +367,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       return { side }
     }
 
-    if (group && !(group === source && group.panels.length === 1 && group.frame.classList.contains('floating'))) {
+    if (group && !(group === source && (drag.kind === 'group' || (group.panels.length === 1 && floating(pane))))) {
       const header = group.list.parentElement!
       if (header.contains(hit ?? null)) {
         tabBoundary(area, group.list.lastElementChild!.getBoundingClientRect(), true)
@@ -249,13 +380,20 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       return { group, index: 0 }
     }
 
-    const fx = clamp(x - area.left - 58, 0, area.width - width)
-    const fy = clamp(y - area.top - 14, 0, area.height - 48)
-    show(area, new DOMRect(area.left + fx, area.top + fy, width, Math.min(180, area.height - fy)), 'float', 'Float panel')
-    return { x: fx, y: fy }
+    const stack = drag.kind === 'pane'
+    const origin = (stack ? pane : source.frame).getBoundingClientRect()
+    const height = Math.min(area.height, Math.max(120, stack ? origin.height : origin.height + 22))
+    const fx = clamp(x - area.left - (drag.x - origin.left), 0, area.width - width)
+    const fy = clamp(y - area.top - (drag.y - origin.top), 0, area.height - height)
+    show(area, new DOMRect(area.left + fx, area.top + fy, width, height), 'float', stack ? 'Float pane' : 'Float panel')
+    return { rect: new DOMRect(fx, fy, width, height) }
   }
 
   function cancel() {
+    const resize = sizing
+    sizing = undefined
+    resize?.restore()
+    if (resize?.handle.hasPointerCapture(resize.pointer)) resize.handle.releasePointerCapture(resize.pointer)
     const drag = moving
     moving = undefined
     preview.hidden = true
@@ -263,6 +401,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     if (drag?.tab.hasPointerCapture(drag.pointer)) drag.tab.releasePointerCapture(drag.pointer)
   }
   root.addEventListener('pointermove', event => {
+    if (sizing?.pointer === event.pointerId) sizing.update(event.clientX, event.clientY)
     if (!moving || event.pointerId !== moving.pointer) return
     const { clientX: x, clientY: y } = event
     if (!moving.dragging && Math.hypot(x - moving.x, y - moving.y) < 6) return
@@ -273,22 +412,26 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     const ghostY = clamp(y + 10, area.top, area.bottom - tab.height)
     place(ghost, area, new DOMRect(ghostX, ghostY, tab.width, tab.height))
     if (!moving.dragging) {
-      ghost.textContent = moving.panel.label
+      ghost.textContent = moving.kind === 'pane' ? 'Move pane' : moving.panel.label
       ghost.hidden = false
       moving.dragging = true
     }
-    drop(area, x, y, moving.group)
+    drop(area, x, y, moving)
   })
   root.addEventListener('pointerup', event => {
+    if (sizing?.pointer === event.pointerId) sizing = undefined
     if (!moving || event.pointerId !== moving.pointer) return
-    const { group, panel, dragging } = moving
-    const target = dragging ? drop(root.getBoundingClientRect(), event.clientX, event.clientY, group) : undefined
+    const drag = moving
+    const target = drag.dragging ? drop(root.getBoundingClientRect(), event.clientX, event.clientY, drag) : undefined
     cancel()
-    if (target) move(group, panel, target)
+    if (target) {
+      move(drag, target)
+      clean()
+    }
   })
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     root.addEventListener(type, event => {
-      if (moving?.pointer === event.pointerId) cancel()
+      if (moving?.pointer === event.pointerId || sizing?.pointer === event.pointerId) cancel()
     })
   }
   root.addEventListener('keydown', event => {
@@ -299,7 +442,12 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     cancel()
     for (const group of groups) group.frame.remove()
     groups.clear()
-    for (const items of initial) left.append(make([...items]).frame)
+    for (const pane of [left, right]) {
+      pane.style.removeProperty('--pane-width')
+      body(pane).scrollTop = 0
+    }
+    for (const items of initial) body(left).append(make([...items]).frame)
+    clean()
   }
   reset()
   return { reset, cancel, reveal(panel: Panel) {
