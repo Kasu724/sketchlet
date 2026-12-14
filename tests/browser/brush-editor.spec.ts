@@ -35,7 +35,7 @@ test('brush controls are compact and the two shape groups indent only their chil
   for (const pane of [prop(page), editor(page)]) {
     const row = pane.locator('.brush-line').filter({ has: page.getByRole('slider', { name: 'Opacity', exact: true }) })
     await expect(row).toHaveCSS('border-bottom-width', '0px')
-    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(coarse ? 36 : 30)
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(coarse ? 30 : 26)
   }
 
   const indented = await editor(page).locator('nav button').evaluateAll(buttons => {

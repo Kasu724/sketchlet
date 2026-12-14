@@ -6,7 +6,7 @@ export const editorStyles = `
 .quick-title button { width:26px; padding:0 }
 .quick-title svg, .edit-preset svg { width:16px; height:16px }
 .quick-sample { width:100%; display:block; height:42px; background:linear-gradient(90deg,#c6c8cb 50%,#82858b 50%) }
-.quick-fields { padding:2px 6px 3px }
+.quick-fields { padding:1px 6px 2px }
 .brush-quick .quick-title button:hover { background:#536887 }
 .brush-quick .quick-title button:focus-visible { outline-offset:0 }
 .brush-editor {
@@ -44,7 +44,7 @@ export const editorStyles = `
 .editor-foot button, .editor-body .aux, .curve-actions button { border-color:#646771; background:#4c4f56; padding:2px 8px; min-height:26px }
 .editor-foot button:hover, .editor-body .aux:hover, .curve-actions button:hover { background:#60646e }
 .editor-foot .save-defaults { background:#526886; border-color:#8299b9 }
-.brush-line { display:grid; grid-template-columns:minmax(0,1fr); min-height:28px; align-items:center; column-gap:6px }
+.brush-line { display:grid; grid-template-columns:minmax(0,1fr); min-height:26px; align-items:center; column-gap:6px }
 .editor-body .brush-line { grid-template-columns:23px minmax(0,1fr) }
 .brush-line .pin { width:23px; min-height:23px; border:1px solid #696c75; border-radius:2px; display:grid; place-items:center; color:#c7d9f0 }
 .pin svg { width:16px; height:16px }
@@ -60,8 +60,9 @@ export const editorStyles = `
   .brush-line input[type=range]:focus-visible::-moz-range-track { outline:2px solid var(--blue); outline-offset:-1px }
 }
 .brush-line .slider-value { gap:0 }
-.brush-line .slider-value input[type=number] { width:49px; font-variant-numeric:tabular-nums }
-.brush-line .picker, .brush-line .flag { display:flex; gap:6px; align-items:center; padding:1px 0 }
+.brush-line .slider-steps { grid-template-rows:repeat(2,13px) }
+.brush-line .slider-value input[type=number] { width:49px; height:26px; font-variant-numeric:tabular-nums }
+.brush-line .picker, .brush-line .flag { display:flex; gap:6px; align-items:center }
 .brush-line .picker { justify-content:space-between }
 .brush-line select, .editor-body select { color:inherit; background:#37393e; border-color:#676970; padding:2px 5px; max-width:53%; border-radius:2px }
 .brush-line .flag input { margin:0 3px 0 0 }
@@ -81,9 +82,10 @@ export const editorStyles = `
 .mask-list button:hover { background:#546781 }
 .curve-actions { display:grid; gap:4px }
 @media (pointer:coarse) {
-  .brush-line .range-setting label { grid-template-rows:auto 16px }
-  .brush-line .slider-steps { grid-template-rows:repeat(2,18px) }
-  .brush-line { min-height:32px }
+  /* Leave room for the pane resize handle beside the steppers. */
+  .quick-fields { padding-right:10px }
+  .brush-line .slider-steps { grid-template-rows:repeat(2,15px) }
+  .brush-line { min-height:30px }
 }
 @container (max-width:600px) {
   .editor-main { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }

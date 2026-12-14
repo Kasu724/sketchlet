@@ -25,7 +25,10 @@ test('track, editable values, and steppers stay in sync in Studio', async ({ pag
   await readout.press('Enter')
   await expect(opacity).toHaveValue('45')
   const increase = button(page, 'Increase opacity')
-  await increase.click()
+  const edge = { x: 2, y: 2 }
+  await increase.hover({ position: edge })
+  await expect(increase).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await increase.click({ position: edge })
   await expect(opacity).toHaveAttribute('aria-valuetext', '46%')
   await readout.press('ArrowDown')
   await expect(opacity).toHaveValue('45')

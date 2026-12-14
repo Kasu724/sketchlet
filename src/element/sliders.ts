@@ -38,15 +38,20 @@ export const sliderStyles = `
 .slider-unit { color:#bec4cc; font-size:11px }
 .slider-steps { display:grid; grid-template-rows:repeat(2,14px) }
 .slider-steps button {
-  display:grid; place-items:center; width:20px; min-height:0; padding:0;
-  border:0; background:transparent; color:#c5cbd5;
+  display:grid; grid-template-rows:10px; place-items:center; align-content:end;
+  width:20px; min-height:0; padding:0; border:0; background:transparent; color:#c5cbd5;
 }
-.slider-steps button:hover { background:#ffffff18; color:white }
-.slider-steps button::before {
-  content:""; width:5px; height:5px; border:solid currentColor; border-width:1px 1px 0 0;
-  align-self:end; transform:translateY(1px) rotate(-45deg);
+.slider-steps button:last-child { align-content:start }
+/* Center each highlight and chevron in the same cell, keeping the entire button clickable. */
+.slider-steps button::before, .slider-steps button::after { content:""; grid-area:1 / 1 }
+.slider-steps button::before { width:14px; height:10px; border-radius:2px }
+.slider-steps button:hover { background:transparent; color:white }
+.slider-steps button:hover::before { background:#ffffff20 }
+.slider-steps button::after {
+  width:5px; height:5px; border:solid currentColor; border-width:1px 1px 0 0;
+  transform:translateY(1.5px) rotate(-45deg);
 }
-.slider-steps button:last-child::before { align-self:start; transform:translateY(-1px) rotate(135deg) }
+.slider-steps button:last-child::after { transform:translateY(-1.5px) rotate(135deg) }
 @media (pointer:coarse) {
   .range-setting label { grid-template-rows:auto 27px }
   .range-setting input[type=range] { height:28px }
