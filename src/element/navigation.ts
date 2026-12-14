@@ -1,10 +1,10 @@
 import type { SketchletCanvas, Tool } from '../contract.js'
 import type { Coordinates } from '../core/input.js'
 
-export type Mode = Tool | 'hand' | 'picker' | 'zoom' | 'rotate'
+export type Mode = Tool | 'figure' | 'hand' | 'picker' | 'zoom' | 'rotate'
 export type Action = 'in' | 'out' | 'reset' | 'left' | 'right' | 'mirror' | 'vertical'
-const shortcuts: Record<string, Mode> = { b: 'pen', p: 'pen', e: 'eraser', h: 'hand', i: 'picker', z: 'zoom', r: 'rotate' }
-const cursors = { pen: 'crosshair', eraser: 'crosshair', hand: 'grab', picker: 'copy', zoom: 'zoom-in', rotate: 'move' }
+const shortcuts: Record<string, Mode> = { u: 'figure', b: 'pen', p: 'pen', e: 'eraser', h: 'hand', i: 'picker', z: 'zoom', r: 'rotate' }
+const cursors = { figure: 'crosshair', pen: 'crosshair', eraser: 'crosshair', hand: 'grab', picker: 'copy', zoom: 'zoom-in', rotate: 'move' }
 
 // A view transform never changes the samples or the exported image.
 export class Navigation {
@@ -77,7 +77,10 @@ export class Navigation {
   select(mode: Mode) {
     this.finish()
     if (mode === 'pen' || mode === 'eraser') this.host.tool = mode
-    else this.auxiliary = mode
+    else {
+      if (mode === 'figure' && this.host.tool === 'eraser') this.host.tool = 'pen'
+      this.auxiliary = mode
+    }
     this.cursor()
     this.update()
   }
@@ -146,7 +149,7 @@ export class Navigation {
   #down(event: PointerEvent) {
     if (this.host.getAttribute('workspace') !== 'studio' || !event.isPrimary || this.host.disabled || event.button > 1) return
     const mode = event.button === 1 ? 'hand' : event.altKey ? 'picker' : this.mode
-    if (mode === 'pen' || mode === 'eraser') return
+    if (mode === 'pen' || mode === 'eraser' || mode === 'figure') return
     event.preventDefault()
     this.canvas.focus({ preventScroll: true })
     if (mode === 'picker') {

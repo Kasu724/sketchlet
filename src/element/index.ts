@@ -64,11 +64,17 @@ export function createElementClass(): CustomElementConstructor {
       const enhanced = this.getAttribute('workspace') === 'studio'
       if (enhanced !== !!this.#studio) {
         this.#input.finish()
+        this.#studio?.cancel()
         this.#navigation.cancel()
         this.#navigation.auxiliary = undefined
         const canvas = this.#view.canvas
-        if (enhanced) this.#studio = studio(this.shadowRoot!, this, canvas, this.#navigation)
-        else {
+        if (enhanced) {
+          this.#studio = studio(this.shadowRoot!, this, canvas, this.#navigation, (...args) => {
+            if (this.disabled || !this.#drawing.figure(...args)) return false
+            this.#changed('stroke')
+            return true
+          })
+        } else {
           this.#studio = undefined
           this.#navigation.update = this.#navigation.swap = () => {}
           this.#penSize = Math.max(1, Math.min(48, Math.round(this.#penSize)))
@@ -129,12 +135,14 @@ export function createElementClass(): CustomElementConstructor {
 
     loadDocument(value: unknown) {
       this.#drawing.loadDocument(value)
+      this.#studio?.cancel()
       this.#input.discard()
       this.#changed('load')
     }
 
     #edit(action: 'undo' | 'clear') {
       // Finishing can synchronously notify a host that replaces or edits history.
+      this.#studio?.cancel()
       const revision = this.#historyRevision
       this.#input.finish()
       if (revision !== this.#historyRevision || !this.#drawing[action]()) return false
