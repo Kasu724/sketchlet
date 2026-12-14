@@ -11,6 +11,7 @@ export class Drawing {
   #sampleCount = 0
   #penCount = 0
   #brushCount = 0
+  #fillCount = 0
   #tips = new TipBudget()
   #active?: PackedStroke
   #minPressure = 0
@@ -25,7 +26,8 @@ export class Drawing {
     return this.#penCount === 0 && this.#active?.tool !== 'pen'
   }
 
-  get version(): 1 | 2 {
+  get version(): SketchDocument['version'] {
+    if (this.#fillCount) return 3
     return this.#brushCount || this.#active?.brush ? 2 : 1
   }
 
@@ -60,6 +62,29 @@ export class Drawing {
     this.#minPressure = this.#maxPressure = samples[2]
     this.#active = { type: 'stroke', ...settings, samples, used: 3, pressureSensitive: false }
     this.#renderer?.start(this.#active)
+    return true
+  }
+
+  // Commit the entire figure or none of it. Preview geometry lives outside
+  // the document, so pointer motion never fills the undo stack.
+  figure(points: Sample[], color: string, size: number, opacity: number, fill: boolean): boolean {
+    if (this.#active || this.full || this.#sampleCount + points.length > maxSamples || points.length < (fill ? 3 : 2)) return false
+    const settings = readBrush('pen', size, color, {
+      opacity, flow: 100, hardness: 100, roundness: 100, spacing: 10, angle: 0, pressure: false,
+    })
+    if (!settings) return false
+    const samples = new Float32Array(points.length * 3)
+    points.forEach((point, i) => writeLiveSample(samples, i * 3, point))
+    const stroke: PackedStroke = {
+      type: 'stroke', ...settings, samples, used: samples.length, pressureSensitive: false,
+      ...(fill && { fill: true }),
+    }
+    this.#renderer?.complete(stroke)
+    this.#operations.push(stroke)
+    this.#sampleCount += points.length
+    this.#penCount++
+    this.#brushCount++
+    if (fill) this.#fillCount++
     return true
   }
 
@@ -115,6 +140,7 @@ export class Drawing {
       this.#sampleCount -= removed.used / 3
       if (removed.tool === 'pen') this.#penCount--
       if (removed.brush) this.#brushCount--
+      if (removed.fill) this.#fillCount--
       this.#tips.delete(removed.brush?.tip)
     } else {
       for (let index = this.#operations.length - 1; index >= 0; index--) {
@@ -145,11 +171,12 @@ export class Drawing {
   }
 
   loadDocument(value: unknown): void {
-    const { operations, sampleCount, penCount, brushCount, tips } = readDocument(value)
+    const { operations, sampleCount, penCount, brushCount, fillCount, tips } = readDocument(value)
     this.#operations = operations
     this.#sampleCount = sampleCount
     this.#penCount = penCount
     this.#brushCount = brushCount
+    this.#fillCount = fillCount
     this.#tips = tips
     this.#active = undefined
     this.#renderer?.replay(operations)

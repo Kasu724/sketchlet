@@ -33,6 +33,8 @@ export interface BrushPreset extends BrushSettings {
   size: number
 }
 export interface Stroke {
+  /** Solid, closed pen path (version 3). */
+  fill?: true
   /** A tip index references the document’s shared alpha masks. */
   brush?: Omit<BrushSettings, 'tip'> & { tip?: number }
   type: 'stroke'
@@ -43,7 +45,7 @@ export interface Stroke {
 }
 export type Operation = Stroke | { type: 'clear' }
 export interface SketchDocument {
-  version: 1 | 2
+  version: 1 | 2 | 3
   width: 1200
   height: 900
   operations: Operation[]
@@ -55,7 +57,7 @@ export interface ExportOptions {
   background?: 'transparent' | string
 }
 export interface ChangeDetail {
-  version: 1 | 2
+  version: 1 | 2 | 3
   empty: boolean
   reason: 'stroke' | 'clear' | 'undo' | 'load'
 }

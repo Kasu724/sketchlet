@@ -343,7 +343,27 @@ export class Renderer {
     else paintSample(this.context, stroke, offset)
   }
 
+  complete(stroke: PackedStroke): void {
+    this.#stroke(stroke)
+    this.finish()
+  }
+
   #stroke(stroke: PackedStroke, live = false): void {
+    if (stroke.fill) {
+      const { context } = this
+      context.save()
+      context.globalCompositeOperation = 'source-over'
+      context.globalAlpha = stroke.brush!.opacity / 100
+      context.fillStyle = stroke.color
+      context.beginPath()
+      for (let i = 0; i < stroke.used; i += 3) {
+        context.lineTo(stroke.samples[i] * surface.width, stroke.samples[i + 1] * surface.height)
+      }
+      context.closePath()
+      context.fill('evenodd')
+      context.restore()
+      return
+    }
     this.#start(stroke, live)
     for (let offset = 3; offset < stroke.used; offset += 3) this.#paint(stroke, offset)
     this.#composite(stroke)

@@ -49,6 +49,7 @@ export interface Brush {
 }
 
 export interface PackedStroke extends Brush {
+  fill?: true
   type: 'stroke'
   samples: Float32Array
   used: number
@@ -181,15 +182,16 @@ export function readDocument(value: unknown): {
   sampleCount: number
   penCount: number
   brushCount: number
+  fillCount: number
   tips: TipBudget
 } {
-  if (!isRecord(value) || (value.version !== 1 && value.version !== 2) || value.width !== surface.width
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2 && value.version !== 3) || value.width !== surface.width
     || value.height !== surface.height) {
     throw new TypeError('Invalid Sketchlet document version or dimensions')
   }
   const table: BrushTip[] = []
   if (value.tips !== undefined) {
-    if (value.version !== 2 || !Array.isArray(value.tips) || value.tips.length > maxOperations) {
+    if (value.version === 1 || !Array.isArray(value.tips) || value.tips.length > maxOperations) {
       throw new TypeError('Invalid Sketchlet brush tip table')
     }
     let bytes = 0
@@ -212,6 +214,7 @@ export function readDocument(value: unknown): {
   let sampleCount = 0
   let penCount = 0
   let brushCount = 0
+  let fillCount = 0
   const tips = new TipBudget()
   for (let index = 0; index < count; index++) {
     const entry: unknown = source[index]
@@ -222,6 +225,12 @@ export function readDocument(value: unknown): {
           throw new TypeError('Studio brushes require a Sketchlet version 2 document')
         }
         const stroke = readStroke(entry, maxSamples - sampleCount, table)
+        if (entry.fill !== undefined) {
+          if (value.version !== 3 || entry.fill !== true || stroke.tool !== 'pen' || stroke.used < 9
+            || !stroke.brush || stroke.brush.tip) throw new TypeError('Invalid Sketchlet filled path')
+          stroke.fill = true
+          fillCount++
+        }
         if (stroke.brush) brushCount++
         if (!tips.add(stroke.brush?.tip)) throw new RangeError('Sketchlet document exceeds the brush tip data limit')
         operations.push(stroke)
@@ -239,7 +248,8 @@ export function readDocument(value: unknown): {
   }
 
   if (value.version === 2 && brushCount === 0) throw new TypeError('Sketchlet version 2 requires a studio brush stroke')
-  return { operations, sampleCount, penCount, brushCount, tips }
+  if (value.version === 3 && !fillCount) throw new TypeError('Sketchlet version 3 requires a filled path')
+  return { operations, sampleCount, penCount, brushCount, fillCount, tips }
 }
 
 export class TipTable {
@@ -264,7 +274,7 @@ export function snapshot(operation: PackedOperation, table: TipTable): Operation
   for (let offset = 0; offset < used; offset += 3) {
     points.push([samples[offset], samples[offset + 1], samples[offset + 2]])
   }
-  const stroke = { type: 'stroke' as const, tool, size, color, samples: points }
+  const stroke = { type: 'stroke' as const, tool, size, color, samples: points, ...(operation.fill && { fill: true as const }) }
   if (!brush) return stroke
   const { tip, ...settings } = brush
   return { ...stroke, brush: tip ? { ...settings, tip: table.index(tip) } : settings }
