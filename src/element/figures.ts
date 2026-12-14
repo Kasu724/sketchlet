@@ -71,7 +71,7 @@ function geometry(shape: Shape, nodes: Point[], end: Point, sides: number, const
 }
 
 export const figureStyles = `
-.figure-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:clamp(140px,26cqh,260px); overflow:auto }
+.figure-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
 .figure-list button { border-radius:0; border-right-color:#292a2e; border-bottom-color:#292a2e; font-size:11px; padding:2px; min-height:40px }
 .figure-list svg { width:100%; height:22px; display:block; stroke-width:2.2 }
 .figure-options { display:flex; align-items:center; gap:12px; padding:6px 10px }

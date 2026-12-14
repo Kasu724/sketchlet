@@ -44,10 +44,10 @@ canvas:focus-visible { outline-offset:2px }
 .dock, .floating { flex:none; background:var(--base) }
 .dock:empty { display:none }
 .dock.right { border-left:1px solid var(--line) }
-.panel { background:var(--surface); border-bottom:2px solid var(--line); overflow:hidden }
+.panel { background:var(--surface); border-bottom:2px solid var(--line); overflow:clip }
 .floating { z-index:5; border:1px solid #1a1b1d; border-radius:4px; box-shadow:0 6px 24px #0005 }
 .drop { position:absolute; z-index:10; pointer-events:none; background:#749ae34d; border:2px solid #a9caff; display:grid; place-items:center; color:white; text-shadow:1px 1px 3px black; font-weight:600 }
-.panel header { display:flex; background:#292b30; padding-top:3px; align-items:stretch; justify-content:space-between; position:sticky; top:0; z-index:2 }
+.panel header { display:flex; background:#292b30; padding-top:3px; align-items:stretch; justify-content:space-between; position:relative; z-index:2 }
 [role=tablist] { min-width:0; display:flex; gap:1px }
 [role=tab] { border-radius:0; border:0; border-top:1px solid #55585f; background:#3c3f45; padding:0 8px; min-height:24px; height:24px; font-size:11.5px; color:#cdd0d6; cursor:grab; touch-action:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 [role=tab]::before { content:""; display:inline-block; width:7px; height:10px; margin-right:5px; vertical-align:-1px;
@@ -76,7 +76,8 @@ input[type=color]::-webkit-color-swatch { border:none }
 .swatches { padding:0 9px 6px; gap:4px }
 .swatches button { flex:1; min-height:17px; border-color:#25262977 }
 .swatches button[aria-pressed=true] { box-shadow:0 0 0 1px #fff }
-.list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:clamp(82px, 15cqh, 174px); overflow:auto }
+.presets { min-height:100% }
+.list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
 .list button { height:clamp(32px, 5cqh, 48px); display:block; border-radius:0; border-right-color:#292a2e; border-bottom-color:#292a2e;
   font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:1px 5px }
 .list img { display:block; width:100%; height:55%; object-fit:fill; pointer-events:none }

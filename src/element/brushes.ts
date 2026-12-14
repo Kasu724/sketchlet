@@ -365,7 +365,7 @@ export function brushPanels(host: SketchletCanvas) {
       presets.pen.unshift(...items)
       visible = undefined
       choose('pen', items[0])
-      list.scrollTop = 0
+      if (content.parentElement) content.parentElement.scrollTop = 0
       const notes = items.flatMap(item => item.importNotes ?? [])
       status.textContent = 'Imported ' + items.length + '. ' + (notes.length ? notes[0] + ' See brush details.' : 'Effects may differ.')
     } catch (error) {

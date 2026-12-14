@@ -229,6 +229,68 @@ test('blank header moves the tab group, pane grip floats and redocks a stack', a
   await expect(root.locator('.right [role=tab]')).toHaveText(['Color', 'Brush Size'])
 })
 
+for (const placement of ['docked', 'floating'] as const) {
+  test(`${placement} panels stay in place when switching tabs and scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 760 })
+    const root = workspace(page)
+    const dock = root.locator('.dock.left')
+    const pane = placement === 'docked' ? dock : root.locator('.pane.floating')
+    if (placement === 'floating') {
+      await dragAt(page, dock.locator('.pane-bar'), 660, 160)
+      await expect(pane).toHaveCount(1)
+      const edge = pane.locator(':scope > [data-edge=n]')
+      const rect = await box(edge)
+      const height = (await box(pane)).height
+      await dragAt(page, edge, rect.x + rect.width / 2, rect.y + rect.height / 2 + height / 3)
+      expect((await box(pane)).height).toBeLessThan(height)
+    }
+
+    const body = pane.locator('.pane-body')
+    const panels = body.locator(':scope > .panel')
+    await expect(panels).toHaveCount(3)
+    const panel = panels.nth(1)
+    const header = panel.locator('header')
+    const content = panel.locator(':scope > :not(header, .resize, [hidden])')
+    const layout = async () => Promise.all((await panels.all()).flatMap(item => [box(item), box(item.locator('header'))]))
+    const select = async (name: string) => {
+      const target = panel.getByRole('tab', { name, exact: true })
+      await target.click()
+      await expect(target).toHaveAttribute('aria-selected', 'true')
+    }
+
+    const original = await layout()
+    await select('Tool Property')
+    expect(await layout()).toEqual(original)
+    await select('Sub Tool')
+    expect(await layout()).toEqual(original)
+
+    const separator = panel.locator('[data-edge=panel]')
+    const rect = await box(separator)
+    const previousHeight = (await box(panel)).height
+    await dragAt(page, separator, rect.x + rect.width / 2,
+      rect.y + rect.height / 2 - previousHeight + (await box(header)).height)
+    expect((await box(panel)).height).toBeLessThan(previousHeight)
+
+    const resized = await layout()
+    expect(resized[0]).toEqual(original[0])
+    for (const name of ['Tool Property', 'Sub Tool']) {
+      await select(name)
+      expect(await layout()).toEqual(resized)
+      const bounds = await box(content)
+      const overflow = await content.evaluate(el => el.scrollHeight - el.clientHeight)
+      expect(overflow).toBeGreaterThan(0)
+      await page.mouse.move(bounds.x + bounds.width * .03, bounds.y + bounds.height / 2)
+      await page.mouse.wheel(0, bounds.height + overflow)
+      await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+      expect(await body.evaluate(el => [el.scrollHeight - el.clientHeight, el.scrollTop])).toEqual([0, 0])
+      expect(await layout()).toEqual(resized)
+    }
+    await select('Tool Property')
+    expect(await content.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    for (const item of await panels.locator('header').all()) await expect(item).toBeInViewport({ ratio: 1 })
+  })
+}
+
 test('resize the dock, panel and floating edges and restore defaults', async ({ page }) => {
   const root = workspace(page)
   const dock = root.locator('.left')

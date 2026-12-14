@@ -100,7 +100,11 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   subtools.content.append(brushes.brushes.content, figures.content, fills.content)
   const properties = { label: brushes.properties.label, content: document.createElement('div') }
   properties.content.append(brushes.properties.content, figures.properties, fills.properties)
-  const windows = panels(workspace, [[colors], [subtools, properties], [brushes.size]])
+  const windows = panels(workspace, [
+    { tabs: [colors], weight: 43 },
+    { tabs: [subtools, properties], weight: 26 },
+    { tabs: [brushes.size], weight: 31 },
+  ])
   enhanceSliders(workspace)
   const modes: Mode[] = ['zoom', 'hand', 'rotate', 'pen', 'eraser', 'picker', 'figure', 'fill']
   const actions: Action[] = ['in', 'out', 'left', 'right', 'resetZoom', 'resetRotation', 'mirror', 'vertical']

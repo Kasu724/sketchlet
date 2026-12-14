@@ -16,23 +16,33 @@ interface Drag {
   dragging: boolean
 }
 
+const minPanelHeight = 64
+const floatingTrim = 21 + 4 + 2 // Pane bar, bottom drop seam and outer borders.
+
 export const panelStyles = `
 .pane {
   display:flex; flex-direction:column; position:relative; overflow:visible;
   width:min(var(--pane-width, var(--side)), 100cqw - 50px);
 }
-.pane-body { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain }
+.pane-body {
+  display:flex; flex-direction:column; flex:1; min-height:0; overflow:clip;
+  /* Keep the last drop seam reachable inside the workspace. */
+  padding-bottom:4px;
+}
 ${paneBarStyles}
 .panel header { cursor:grab; touch-action:none; flex:none }
 .panel [role=tablist] { max-width:calc(100% - 22px) }
-.pane .panel { position:relative; display:flex; flex-direction:column }
-.pane .panel > :not(header,.resize) { min-height:0; overflow:auto }
-.pane .panel:only-child { height:100%!important }
-.pane .panel:only-child > .resize { display:none }
+.pane .panel {
+  position:relative; display:flex; flex-direction:column; flex-basis:0;
+  min-height:min(${minPanelHeight}px, 100% / var(--panel-count));
+}
+.pane .panel > :not(header,.resize) { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain }
+.pane .panel:last-child > .resize { display:none }
 .pane.floating {
-  position:absolute; height:var(--pane-height,auto); max-height:100%;
+  --fit-height:min(100%, max(var(--pane-height), ${floatingTrim}px + var(--panel-count) * ${minPanelHeight}px));
+  position:absolute; height:var(--fit-height);
   left:clamp(0px,var(--x),100% - min(var(--pane-width, var(--side)), 100cqw - 50px));
-  top:clamp(0px,var(--y),100% - min(100%,var(--pane-height,100px)));
+  top:clamp(0px,var(--y),100% - var(--fit-height));
 }
 .resize { position:absolute; touch-action:none; z-index:4 }
 .resize:hover, .resize:active { background:#a8caff70 }
@@ -73,7 +83,7 @@ function place(element: HTMLElement, area: DOMRect, rect: DOMRect) {
     width: rect.width + 'px', height: rect.height + 'px' })
 }
 
-export function panels(root: HTMLElement, initial: Panel[][]) {
+export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: number }[]) {
   const left = root.querySelector<HTMLElement>('.dock.left')!
   const right = root.querySelector<HTMLElement>('.dock.right')!
   const preview = root.querySelector<HTMLElement>('.drop')!
@@ -105,9 +115,12 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
 
   function clean() {
     for (const pane of root.querySelectorAll<HTMLElement>('.pane')) {
-      const empty = !body(pane).childElementCount
-      if (empty && floating(pane)) pane.remove()
-      else pane.hidden = empty
+      const count = body(pane).childElementCount
+      if (!count && floating(pane)) pane.remove()
+      else {
+        pane.hidden = !count
+        pane.style.setProperty('--panel-count', String(count))
+      }
     }
     root.toggleAttribute('data-split', !left.hidden && !right.hidden)
   }
@@ -133,32 +146,55 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     bindResize(element, edge, handle)
   }
 
+  // A splitter redistributes only its neighbors' shares. The same shares
+  // remain valid when the pane moves, changes height or shows a different tab.
+  function split(upper: HTMLElement, lower: HTMLElement, startY: number) {
+    const upperGrow = upper.style.flexGrow, lowerGrow = lower.style.flexGrow
+    const weight = Number(upperGrow) + Number(lowerGrow)
+    const height = upper.getBoundingClientRect().height
+    const total = height + lower.getBoundingClientRect().height
+    // The divider borders are outside the space distributed by flex-grow.
+    const border = upper.offsetHeight - upper.clientHeight
+    return {
+      restore() { upper.style.flexGrow = upperGrow; lower.style.flexGrow = lowerGrow },
+      update(_x: number, y: number) {
+        if (total <= 2 * minPanelHeight) return
+        const next = clamp(height + y - startY, minPanelHeight, total - minPanelHeight)
+        const share = weight * (next - border) / (total - 2 * border)
+        upper.style.flexGrow = String(share)
+        lower.style.flexGrow = String(weight - share)
+      },
+    }
+  }
+
   function bindResize(element: HTMLElement, edge: string, handle: HTMLElement) {
     handle.onpointerdown = event => {
       if (!event.isPrimary || event.button || moving || sizing) return
       event.preventDefault()
       handle.focus({ preventScroll: true })
       const { clientX, clientY, pointerId } = event
+      handle.setPointerCapture(pointerId)
+      if (edge === 'panel') {
+        const lower = element.nextElementSibling
+        if (lower instanceof HTMLElement) sizing = { pointer: pointerId, handle, ...split(element, lower, clientY) }
+        return
+      }
       const initial = element.style.cssText
       const area = root.getBoundingClientRect()
       const rect = element.getBoundingClientRect()
       const y = rect.top - area.top
-      handle.setPointerCapture(pointerId)
       sizing = {
         pointer: pointerId, handle,
         restore() { element.style.cssText = initial },
         update(cx, cy) {
           const dx = cx - clientX, dy = cy - clientY
-          if (edge === 'panel') {
-            element.style.height = clamp(rect.height + dy, 64, area.height - 20) + 'px'
-            return
-          }
           if (edge.includes('e') || edge === 'w') {
             resizeWidth(element, edge === 'w', rect, area, dx)
           }
           if (edge.includes('s') || edge === 'n') {
             const north = edge === 'n'
-            const height = clamp(rect.height + (north ? -dy : dy), 94, north ? y + rect.height : area.height - y)
+            const minimum = floatingTrim + body(element).childElementCount * minPanelHeight
+            const height = clamp(rect.height + (north ? -dy : dy), minimum, north ? y + rect.height : area.height - y)
             element.style.setProperty('--pane-height', height + 'px')
             if (north) element.style.setProperty('--y', y + rect.height - height + 'px')
           }
@@ -296,9 +332,10 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     activate(group, selected)
   }
 
-  function make(items: Panel[]): Group {
+  function make(items: Panel[], weight = 30): Group {
     const frame = document.createElement('section')
     frame.className = 'panel'
+    frame.style.flexGrow = String(weight)
     frame.innerHTML = '<header tabindex="-1" title="Drag empty space to move panel"><div role="tablist"></div></header>'
     const list = frame.querySelector<HTMLElement>('[role=tablist]')!
     const group = { frame, list, panels: items, active: items[0] }
@@ -461,9 +498,11 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     for (const pane of [left, right]) {
       collapsePane(pane, false)
       pane.style.removeProperty('--pane-width')
-      body(pane).scrollTop = 0
     }
-    for (const items of initial) body(left).append(make([...items]).frame)
+    for (const { tabs, weight } of initial) {
+      for (const tab of tabs) tab.content.scrollTop = 0
+      body(left).append(make([...tabs], weight).frame)
+    }
     clean()
   }
   reset()
@@ -472,7 +511,6 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       if (group.panels.includes(panel)) {
         collapsePane(paneOf(group), false)
         activate(group, panel)
-        group.frame.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }
     }
   } }
