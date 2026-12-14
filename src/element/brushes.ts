@@ -2,12 +2,13 @@ import type { BrushPreset, BrushSettings, SketchletCanvas, Tool } from '../contr
 import { Renderer } from '../core/render.js'
 import { readAbr } from '../brushes/abr.js'
 import { readSut } from '../brushes/sut.js'
+import { sliderStyles, syncSlider } from './sliders.js'
 
 const sizes = [.7, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 15, 17, 20, 25, 30, 40, 50, 60, 70, 80, 100,
   120, 150, 170, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1500, 1700, 2000]
 const fields = [
   ['opacity', 1, 100], ['flow', 1, 100], ['hardness', 0, 100], ['spacing', 1, 500],
-  ['roundness', 1, 100], ['angle', -180, 180],
+  ['roundness', 1, 100], ['angle', -180, 180], ['stabilization', 0, 100],
 ] as const
 export const presetStyles = `
 .preset-popup {
@@ -27,6 +28,7 @@ export const presetStyles = `
 .preset-rename [role=alert]:empty { display:none }
 .preset-rename div { display:flex; justify-content:flex-end; gap:4px; margin-top:6px }
 .preset-rename button { padding:2px 8px; border-color:#727680 }
+${sliderStyles}
 `
 
 function preset(name: string, size: number, settings: Partial<BrushSettings> = {}): BrushPreset {
@@ -76,7 +78,8 @@ export function brushPanels(host: SketchletCanvas) {
     eraser: [preset('Hard eraser', 36, { pressure: false }), preset('Soft eraser', 80, { pressure: false, hardness: 0, flow: 32 })],
   }
   const chosen = { pen: presets.pen[0], eraser: presets.eraser[0] }
-  const original = new WeakMap<BrushPreset, BrushPreset>()
+  const original = new WeakMap<BrushPreset, { brush: BrushPreset; stabilization: number }>()
+  const stabilizationByPreset = new WeakMap<BrushPreset, number>()
   const imported = new WeakSet<BrushPreset>()
   const content = document.createElement('div')
   content.className = 'presets'
@@ -113,7 +116,8 @@ export function brushPanels(host: SketchletCanvas) {
   const settings = document.createElement('div')
   settings.className = 'properties'
   settings.innerHTML = `<strong></strong>
-    ${fields.map(([key, min, max]) => `<label><span>${key}</span><input type="range" min="${min}" max="${max}" data-key="${key}"><output></output></label>`).join('')}
+    ${fields.map(([key, min, max]) => `<label><span>${key[0].toUpperCase() + key.slice(1)}</span>
+      <input type="range" min="${min}" max="${max}" data-key="${key}"><output data-unit="${key === 'angle' ? '°' : '%'}"></output></label>`).join('')}
     <div><label><input type="checkbox"> Size by pressure</label> <button>Reset brush</button></div>`
   const sliders = settings.querySelectorAll<HTMLInputElement>('input[type=range]')
   const pressure = settings.querySelector<HTMLInputElement>('input[type=checkbox]')!
@@ -127,6 +131,7 @@ export function brushPanels(host: SketchletCanvas) {
   const value = size.querySelectorAll('input')[1]
   const grid = size.querySelectorAll<HTMLButtonElement>('button')
   const current = () => chosen[host.tool]
+  const stabilization = (item = current()) => stabilizationByPreset.get(item) ?? 0
   const setSize = (n: number, tool = host.tool) => {
     const bounded = Math.min(2000, Math.max(.7, n))
     if (tool === 'pen') host.penSize = bounded
@@ -139,7 +144,6 @@ export function brushPanels(host: SketchletCanvas) {
     updatePreview()
   }
   slider.onchange = () => updatePreview()
-  value.onkeydown = event => { if (event.key === 'Enter') value.blur() }
   for (const button of grid) button.onclick = () => { setSize(Number(button.dataset.size)); updatePreview() }
 
   function choose(tool: Tool, item: BrushPreset) {
@@ -161,7 +165,7 @@ export function brushPanels(host: SketchletCanvas) {
   }
 
   function createChoice(tool: Tool, item: BrushPreset) {
-    if (!original.has(item)) original.set(item, copyPreset(item))
+    if (!original.has(item)) original.set(item, { brush: copyPreset(item), stabilization: stabilization(item) })
     const button = document.createElement('button')
     button.type = 'button'
     button.disabled = host.disabled
@@ -262,6 +266,7 @@ export function brushPanels(host: SketchletCanvas) {
     if (!target || host.disabled) return
     const { tool, item, button } = target
     const copy = copyPreset(item)
+    stabilizationByPreset.set(copy, stabilization(item))
     const base = `${item.name} copy`
     copy.name = base
     for (let n = 2; hasName(tool, copy.name); n++) copy.name = `${base} ${n}`
@@ -325,7 +330,8 @@ export function brushPanels(host: SketchletCanvas) {
   function resetBrush(item: BrushPreset) {
     const defaults = original.get(item)
     if (!defaults || host.disabled) return
-    Object.assign(item, copyPreset(defaults), { name: item.name })
+    Object.assign(item, copyPreset(defaults.brush), { name: item.name })
+    stabilizationByPreset.set(item, defaults.stabilization)
     if (item === current()) setSize(item.size)
     updatePreview(item)
   }
@@ -334,9 +340,11 @@ export function brushPanels(host: SketchletCanvas) {
     buttons.get(item)?.firstElementChild?.replaceWith(preview(item))
   }
   for (const [i, [key]] of fields.entries()) {
-    sliders[i].onchange = () => updatePreview()
-    sliders[i].oninput = () => {
-      current()[key] = sliders[i].valueAsNumber
+    const range = sliders[i]
+    if (key !== 'stabilization') range.onchange = () => updatePreview()
+    range.oninput = () => {
+      if (key === 'stabilization') stabilizationByPreset.set(current(), range.valueAsNumber)
+      else current()[key] = range.valueAsNumber
       sync()
     }
   }
@@ -384,17 +392,22 @@ export function brushPanels(host: SketchletCanvas) {
     item.size = n
     slider.value = String(Math.log(n / .7) / factor * 1000)
     value.value = String(n)
+    syncSlider(slider)
     for (const button of grid) button.setAttribute('aria-pressed', String(Number(button.dataset.size) === n))
     for (const [brush, button] of buttons) button.setAttribute('aria-pressed', String(brush === item))
     settings.querySelector('strong')!.textContent = item.name
     for (const [i, [key]] of fields.entries()) {
-      sliders[i].value = String(item[key])
-      sliders[i].nextElementSibling!.textContent = Math.round(item[key]) + (key === 'angle' ? '°' : '%')
+      const range = sliders[i]
+      const n = key === 'stabilization' ? stabilization(item) : item[key]
+      const output = range.nextElementSibling as HTMLOutputElement
+      range.value = String(n)
+      output.value = Math.round(n) + output.dataset.unit!
+      syncSlider(range)
     }
     pressure.checked = item.pressure
     importButton.disabled = busy || host.disabled
   }
 
   return { brushes: { label: 'Sub Tool', content }, properties: { label: 'Tool Property', content: settings },
-    size: { label: 'Brush Size', content: size }, current, sync, cancel }
+    size: { label: 'Brush Size', content: size }, current, stabilization: () => stabilization(), sync, cancel }
 }

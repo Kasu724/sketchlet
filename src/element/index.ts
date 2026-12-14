@@ -39,7 +39,8 @@ export function createElementClass(): CustomElementConstructor {
         brush: this.#studio?.brush(),
         size: this.tool === 'pen' ? this.penSize : this.eraserSize,
       }
-    }, () => this.#changed('stroke'), () => this.#sync(), () => this.#navigation.bounds())
+    }, () => this.#changed('stroke'), () => this.#sync(), () => this.#navigation.bounds(),
+    () => this.#studio?.stabilization() ?? 0)
 
     connectedCallback() {
       this.#sync()

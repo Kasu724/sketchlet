@@ -54,7 +54,7 @@ class Canvas extends EventTarget {
   }
 }
 
-function setup(tool: Tool = 'pen') {
+function setup(tool: Tool = 'pen', stabilization = 0) {
   const canvas = new Canvas()
   const drawing = {
     resize: vi.fn((width: number, height: number) => {
@@ -67,7 +67,7 @@ function setup(tool: Tool = 'pen') {
   }
   const brush = vi.fn<() => { tool: Tool; size: number; color: string } | null>(() => ({ tool, size: 6, color: '#202532' }))
   const changed = vi.fn()
-  const input = new Input(canvas as unknown as HTMLCanvasElement, drawing, brush, changed)
+  const input = new Input(canvas as unknown as HTMLCanvasElement, drawing, brush, changed, undefined, undefined, () => stabilization)
   return { canvas, drawing, brush, changed, input, view: canvas.ownerDocument.defaultView }
 }
 
@@ -278,4 +278,18 @@ test('releasing the drawing button ends a chorded mouse stroke', () => {
   canvas.pointer('pointerup', { button: 2, buttons: 0 })
   expect(drawing.append).toHaveBeenCalledOnce()
   expect(changed).toHaveBeenCalledOnce()
+})
+
+test('stabilization smooths motion, keeps pen pressure and reaches the release position', () => {
+  const { canvas, drawing, input } = setup('pen', 100)
+  input.connect()
+  canvas.pointer('pointerdown', { pointerType: 'pen' })
+  canvas.pointer('pointermove', { pointerType: 'pen', clientX: 20, clientY: 29, pressure: .8 })
+  const [first] = drawing.append.mock.calls[0]
+  expect(first[0]).toBeGreaterThan(0)
+  expect(first[0]).toBeLessThan(10 / 600)
+  expect(first[2]).toBe(.8)
+  canvas.pointer('pointerup', { pointerType: 'pen', clientX: 310, clientY: 245 })
+  expect(drawing.append).toHaveBeenLastCalledWith([.5, .5, .8])
+  expect(drawing.finish).toHaveBeenCalledOnce()
 })

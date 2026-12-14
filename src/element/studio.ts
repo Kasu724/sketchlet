@@ -5,6 +5,7 @@ import { colorPanel } from './color.js'
 import { figureTools, figureStyles, type CommitFigure } from './figures.js'
 import { toolRail, railStyles } from './rail.js'
 import { brushPanels, presetStyles } from './brushes.js'
+import { enhanceSliders } from './sliders.js'
 import { panels, panelStyles } from './panels.js'
 import { studioStyles } from './studio-styles.js'
 
@@ -97,6 +98,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   const properties = { label: brushes.properties.label, content: document.createElement('div') }
   properties.content.append(brushes.properties.content, figures.properties)
   const windows = panels(workspace, [[colors], [subtools, properties], [brushes.size]])
+  enhanceSliders(workspace)
   const modes: Mode[] = ['zoom', 'hand', 'rotate', 'pen', 'eraser', 'picker', 'figure']
   const actions: Action[] = ['in', 'out', 'left', 'right', 'resetZoom', 'resetRotation', 'mirror', 'vertical']
   const notice = get('.notice')
@@ -178,6 +180,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   return {
     cancel,
     brush: brushes.current,
+    stabilization: brushes.stabilization,
     sync(drawing: Drawing) {
       const disabled = host.disabled
       if (locked !== disabled) {

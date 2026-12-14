@@ -25,6 +25,8 @@ interface ActivePointer {
   id: number
   usePressure: boolean
   last: Sample
+  filtered: Sample
+  strength: number
 }
 
 type View = NonNullable<Document['defaultView']>
@@ -56,6 +58,7 @@ export class Input {
     private readonly changed: () => void,
     private readonly started?: () => void,
     private readonly bounds: () => Coordinates = () => defaultBounds(canvas),
+    private readonly stabilization: () => number = () => 0,
   ) {}
 
   connect(): void {
@@ -102,7 +105,10 @@ export class Input {
   }
 
   finish(): void {
-    if (!this.#active) return
+    const active = this.#active
+    if (!active) return
+    // Finish exactly under the pointer, even for sparse/coalesced input.
+    if (active.filtered !== active.last) this.drawing.append(active.last)
     this.discard()
     if (this.drawing.finish()) this.changed()
   }
@@ -160,8 +166,16 @@ export class Input {
   #append(active: ActivePointer, event: PointerEvent, rect: Coordinates, pressure: number): void {
     const sample = this.#sample(event, rect, pressure)
     if (sample && sample.some((value, index) => value !== active.last[index])) {
-      this.drawing.append(sample)
+      const previous = active.filtered
       active.last = sample
+      if (active.strength) {
+        // Spatially bound the lag so a fast drag cannot leave a long trailing line.
+        const dx = sample[0] - previous[0], dy = sample[1] - previous[1]
+        const distance = Math.hypot(dx * surface.width, dy * surface.height)
+        const mix = Math.max(1 / (1 + 8 * active.strength), 1 - 32 * active.strength / (distance || 1))
+        active.filtered = [previous[0] + dx * mix, previous[1] + dy * mix, sample[2]]
+      } else active.filtered = sample
+      this.drawing.append(active.filtered)
     }
   }
 
@@ -174,7 +188,7 @@ export class Input {
     const sample = this.#sample(event, this.bounds(), usePressure ? penPressure(event.pressure) : 0.5)
     if (!sample || !this.drawing.begin(brush, sample)) return
 
-    this.#active = { id: event.pointerId, usePressure, last: sample }
+    this.#active = { id: event.pointerId, usePressure, last: sample, filtered: sample, strength: this.stabilization() / 100 }
     event.preventDefault()
     try {
       this.canvas.setPointerCapture(event.pointerId)

@@ -70,7 +70,7 @@ test('preview, cancel, release and undo a single outlined or filled shape', asyn
   await button(page, 'Ellipse').click()
   await host(page).getByRole('checkbox', { name: 'Fill' }).check()
   await host(page).getByRole('tab', { name: 'Tool Property' }).click()
-  await host(page).getByLabel('Figure opacity').fill('50')
+  await host(page).getByLabel('Figure opacity', { exact: true }).fill('50')
   await drag(page)
   await page.mouse.up()
   const filled = await documentOf(page)
