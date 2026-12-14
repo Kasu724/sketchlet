@@ -43,7 +43,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     <div class="workspace">
       <aside class="dock left"></aside>
       <aside class="tools-pane" data-side="left">
-        <div class="pane-bar" title="Drag tools pane" tabindex="-1"></div>
       <div class="rail" role="group" aria-label="Tools">
         ${button('panels', 'Toggle panels')}
         <hr>
@@ -86,7 +85,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <dt>Brush size</dt><dd>[ / ]</dd>
       <dt>Swap colors</dt><dd>X</dd>
       <dt>Undo</dt><dd>Ctrl Z</dd></dl>
-      <p>Drag a tab to a header gap to order it, a panel body to make it first, or a panel edge to stack it. Drag empty header space for the whole panel or the top bar for the entire pane. Drag edges to resize.</p>
+      <p>Drag a tab to a header gap to order it, a panel body to make it first, or a panel edge to stack it. Drag empty header space for the whole panel or the top bar for the entire pane. Use the double arrows to collapse or expand a pane. Drag the three lines or an edge to resize.</p>
       <p>Right-click a brush to manage it. Drag a tool to reorder. Drop on a separator or at either end to create a group. With a tool focused, use Alt + ↑/↓ to move it or add Shift to make a group.</p>
     </dialog>
   </div>`
@@ -116,7 +115,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   function focus() { canvas.focus({ preventScroll: true }) }
   function toggle(show?: boolean) {
     const narrow = workspace.clientWidth < 720
-    if (show ?? !get('.panel').getClientRects().length) workspace.dataset.panels = 'show'
+    if (show ?? !get('.panel').closest<HTMLElement>('.pane')!.getClientRects().length) workspace.dataset.panels = 'show'
     else workspace.dataset.panels = 'hide'
     if (narrow && !show && workspace.dataset.panels === 'hide') focus()
   }

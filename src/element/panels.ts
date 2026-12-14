@@ -1,3 +1,5 @@
+import { collapsePane, paneBar, paneBarStyles } from './pane-bar.js'
+
 type Side = 'left' | 'right'
 interface Panel { label: string; content: HTMLElement }
 interface Group { frame: HTMLElement; list: HTMLElement; panels: Panel[]; active: Panel }
@@ -20,17 +22,7 @@ export const panelStyles = `
   width:min(var(--pane-width, var(--side)), 100cqw - 50px);
 }
 .pane-body { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain }
-.pane-bar {
-  background:#35373c; color:#949aa5; cursor:grab; flex:0 0 19px; touch-action:none;
-  border-bottom:1px solid #242529; display:flex; align-items:center; justify-content:center
-}
-.pane-bar::before, .pane-bar::after {
-  content:""; width:9px; height:9px; margin-inline:8px;
-  background:repeating-linear-gradient(to right,currentColor 0 1px,transparent 1px 3px)
-}
-.pane-bar::after { margin-left:auto }
-.pane-bar:hover, .panel header:hover { background-color:#3c3f46; color:#d8dfeb }
-.pane-bar:active, .panel header:active { cursor:grabbing }
+${paneBarStyles}
 .panel header { cursor:grab; touch-action:none; flex:none }
 .panel [role=tablist] { max-width:calc(100% - 22px) }
 .pane .panel { position:relative; display:flex; flex-direction:column }
@@ -119,6 +111,17 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     root.toggleAttribute('data-split', !left.hidden && !right.hidden)
   }
 
+  function resizeWidth(element: HTMLElement, west: boolean, rect: DOMRect, area: DOMRect, dx: number) {
+    const x = rect.left - area.left
+    const free = floating(element)
+    const max = root.clientWidth < 720 ? area.width - 50 :
+      root.hasAttribute('data-split') ? Math.min(area.width / 2 - 130, area.width * .3) : Math.min(area.width - 300, area.width * .58)
+    const limit = free ? (west ? x + rect.width : area.width - x) : max
+    const width = clamp(rect.width + (west ? -dx : dx), 205, limit)
+    element.style.setProperty('--pane-width', width + 'px')
+    if (free && west) element.style.setProperty('--x', x + rect.width - width + 'px')
+  }
+
   function resizeHandle(element: HTMLElement, edge: string) {
     const handle = document.createElement('div')
     handle.className = 'resize'
@@ -126,6 +129,10 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     handle.title = edge === 'panel' ? 'Resize panel' : 'Resize pane'
     element.append(handle)
     handle.tabIndex = -1
+    bindResize(element, edge, handle)
+  }
+
+  function bindResize(element: HTMLElement, edge: string, handle: HTMLElement) {
     handle.onpointerdown = event => {
       if (!event.isPrimary || event.button || moving || sizing) return
       event.preventDefault()
@@ -134,10 +141,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       const initial = element.style.cssText
       const area = root.getBoundingClientRect()
       const rect = element.getBoundingClientRect()
-      const x = rect.left - area.left, y = rect.top - area.top
-      const free = floating(element)
-      const max = root.clientWidth < 720 ? area.width - 50 :
-        root.hasAttribute('data-split') ? Math.min(area.width / 2 - 130, area.width * .3) : Math.min(area.width - 300, area.width * .58)
+      const y = rect.top - area.top
       handle.setPointerCapture(pointerId)
       sizing = {
         pointer: pointerId, handle,
@@ -149,11 +153,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
             return
           }
           if (edge.includes('e') || edge === 'w') {
-            const west = edge === 'w'
-            const limit = free ? (west ? x + rect.width : area.width - x) : max
-            const width = clamp(rect.width + (west ? -dx : dx), 205, limit)
-            element.style.setProperty('--pane-width', width + 'px')
-            if (free && west) element.style.setProperty('--x', x + rect.width - width + 'px')
+            resizeWidth(element, edge === 'w', rect, area, dx)
           }
           if (edge.includes('s') || edge === 'n') {
             const north = edge === 'n'
@@ -178,9 +178,14 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
 
   function prepare(pane: HTMLElement) {
     pane.classList.add('pane')
-    pane.innerHTML = '<div class="pane-bar" tabindex="-1" title="Drag entire pane"></div><div class="pane-body"></div>'
-    const bar = pane.querySelector<HTMLElement>('.pane-bar')!
+    pane.innerHTML = '<div class="pane-body"></div>'
+    const name = pane === left ? 'left pane' : pane === right ? 'right pane' : 'floating pane'
+    const { bar, grip } = paneBar(pane, name, dx => {
+      resizeWidth(pane, pane === right, pane.getBoundingClientRect(), root.getBoundingClientRect(), dx)
+    })
+    bindResize(pane, pane === right ? 'w' : 'e', grip)
     bar.onpointerdown = event => {
+      if (event.target !== bar) return
       const group = [...groups].find(g => g.frame === body(pane).firstElementChild)
       if (group) start(event, group, 'pane')
     }
@@ -214,6 +219,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
       if ('side' in target) {
         const destination = dock(target.side)
         if (destination === source) return
+        collapsePane(destination, false)
         const previous = entries(destination)
         const width = destination.style.getPropertyValue('--pane-width')
         body(destination).append(...entries(source))
@@ -257,8 +263,11 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     } else {
       const frame = whole ? group.frame : make(items).frame
       if ('position' in target) target.group.frame[target.position](frame)
-      else if ('side' in target) body(dock(target.side)).append(frame)
-      else float([frame], target.rect)
+      else if ('side' in target) {
+        const destination = dock(target.side)
+        collapsePane(destination, false)
+        body(destination).append(frame)
+      } else float([frame], target.rect)
     }
   }
 
@@ -443,6 +452,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
     for (const group of groups) group.frame.remove()
     groups.clear()
     for (const pane of [left, right]) {
+      collapsePane(pane, false)
       pane.style.removeProperty('--pane-width')
       body(pane).scrollTop = 0
     }
@@ -453,6 +463,7 @@ export function panels(root: HTMLElement, initial: Panel[][]) {
   return { reset, cancel, reveal(panel: Panel) {
     for (const group of groups) {
       if (group.panels.includes(panel)) {
+        collapsePane(paneOf(group), false)
         activate(group, panel)
         group.frame.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }

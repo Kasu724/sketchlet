@@ -1,6 +1,7 @@
+import { collapsePane, paneBar } from './pane-bar.js'
+
 export const railStyles = `
 .tools-pane { position:relative; display:flex; flex:none; flex-direction:column; width:var(--tools-width,44px); background:var(--base); z-index:3 }
-.tools-pane > .pane-bar::after { display:none }
 .tools-pane .rail { position:relative; overscroll-behavior:contain; flex:auto; display:grid;
   grid-template-columns:repeat(auto-fill,34px); align-content:start; justify-content:center }
 .tools-pane .rail hr { grid-column:1/-1; margin:3px auto; width:calc(100% - 8px) }
@@ -11,12 +12,18 @@ export const railStyles = `
   .tools-pane[data-side=free] {
     position:absolute; z-index:7; box-shadow:0 6px 24px #0006; border-radius:3px;
     left:clamp(0px,var(--tools-x),100% - var(--tools-width,44px)); top:clamp(0px,var(--tools-y),100% - 100px);
-    max-height:calc(100% - clamp(0px,var(--tools-y),100% - 100px))
+    height:var(--tools-height,auto); max-height:calc(100% - clamp(0px,var(--tools-y),100% - 100px))
   }
 }
 @container (max-width:719px) {
-  .tools-pane { width:44px; order:-1 }
-  .tools-pane > :is(.resize,.pane-bar) { display:none }
+  .workspace { --mobile-rail:clamp(44px,var(--mobile-width,44px),max(44px,min(132px,100cqw - 220px))) }
+  .tools-pane { width:var(--mobile-rail); order:-1 }
+  .tools-pane > .pane-bar { cursor:default }
+  .tools-pane > .resize { left:auto; right:-3px }
+  .tools-pane > .float-edge { display:none }
+  .tools-pane[data-side=right] .pane-collapse { transform:none }
+  .pane.dock { max-width:calc(100cqw - var(--mobile-rail) - 6px) }
+  .pane.dock.left { left:var(--mobile-rail) }
 }
 .rail > button { touch-action:none }
 .rail > button[data-rail-dragging] { opacity:.55; cursor:grabbing }
@@ -47,45 +54,80 @@ function toolPane(rail: HTMLElement) {
   const pane = rail.parentElement!
   const workspace = pane.parentElement!
   const stage = workspace.querySelector<HTMLElement>('.stage')!
-  const grip = pane.querySelector<HTMLElement>('.pane-bar')!
+  const { bar, grip } = paneBar(pane, 'tools pane', dx => resize(pane.offsetWidth, dx))
+  function resize(width: number, dx: number) {
+    const mobile = workspace.clientWidth < 720
+    const value = width + (!mobile && pane.dataset.side === 'right' ? -dx : dx)
+    if (mobile) workspace.style.setProperty('--mobile-width', Math.max(44, Math.min(132, value)) + 'px')
+    else pane.style.setProperty('--tools-width', Math.max(44, Math.min(260, value)) + 'px')
+  }
   const edge = pane.querySelector<HTMLElement>('.resize')!
-  let drag: { handle: HTMLElement; id: number; initial: string; side: string } | undefined
+  const floatEdges = ['w', 'n', 's', 'se'].map(direction => {
+    const handle = edge.cloneNode() as HTMLElement
+    handle.classList.add('float-edge')
+    handle.dataset.edge = direction
+    return handle
+  })
+  let drag: { handle: HTMLElement; id: number; initial: string; side: string; mobileWidth: string } | undefined
 
   function dock(side: string) {
     pane.dataset.side = side
     edge.dataset.edge = side === 'right' ? 'w' : 'e'
+    if (side === 'free') pane.append(...floatEdges)
+    else for (const handle of floatEdges) handle.remove()
     if (side === 'right') stage.after(pane)
     else stage.before(pane)
   }
   function stop(revert = true) {
     if (!drag) return
-    const { handle, id, initial, side } = drag
+    const { handle, id, initial, side, mobileWidth } = drag
     drag = undefined
     handle.onpointermove = null
     if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id)
     if (revert) {
       pane.style.cssText = initial
+      workspace.style.setProperty('--mobile-width', mobileWidth)
       pane.dataset.side = side
-    } else if (handle === grip) dock(pane.dataset.side!)
+    } else if (handle === bar) dock(pane.dataset.side!)
     delete pane.dataset.moving
   }
-  for (const handle of [grip, edge]) {
+  for (const handle of [bar, grip, edge, ...floatEdges]) {
     handle.onpointerdown = event => {
-      if (drag || !event.isPrimary || event.button || workspace.clientWidth < 720) return
+      if (drag || !event.isPrimary || event.button || event.target !== handle) return
+      if (handle === bar && workspace.clientWidth < 720) return
       event.preventDefault()
       handle.focus({ preventScroll: true })
       handle.setPointerCapture(event.pointerId)
       const area = workspace.getBoundingClientRect()
       const rect = pane.getBoundingClientRect()
       const side = pane.dataset.side!
-      drag = { handle, id: event.pointerId, initial: pane.style.cssText, side }
+      const mobileWidth = workspace.style.getPropertyValue('--mobile-width')
+      drag = { handle, id: event.pointerId, initial: pane.style.cssText, side, mobileWidth }
       handle.onpointermove = move => {
         if (drag?.id !== move.pointerId) return
         const dx = move.clientX - event.clientX
         const dy = move.clientY - event.clientY
-        if (handle === edge) {
-          const w = rect.width + (side === 'right' ? -dx : dx)
-          pane.style.setProperty('--tools-width', Math.max(44, Math.min(260, w)) + 'px')
+        if (handle !== bar) {
+          const border = handle.dataset.edge
+          if (side !== 'free' || workspace.clientWidth < 720) {
+            resize(rect.width, dx)
+            return
+          }
+          const x = rect.left - area.left, y = rect.top - area.top
+          if (border !== 'n' && border !== 's') {
+            const west = border === 'w'
+            const limit = west ? x + rect.width : area.width - x
+            const width = Math.max(44, Math.min(260, limit, rect.width + (west ? -dx : dx)))
+            pane.style.setProperty('--tools-width', width + 'px')
+            if (west) pane.style.setProperty('--tools-x', x + rect.width - width + 'px')
+          }
+          if (border === 'n' || border === 's' || border === 'se') {
+            const north = border === 'n'
+            const limit = north ? y + rect.height : area.height - y
+            const height = Math.max(94, Math.min(limit, rect.height + (north ? -dy : dy)))
+            pane.style.setProperty('--tools-height', height + 'px')
+            if (north) pane.style.setProperty('--tools-y', y + rect.height - height + 'px')
+          }
           return
         }
         if (!pane.hasAttribute('data-moving') && Math.hypot(dx, dy) < 5) return
@@ -104,6 +146,8 @@ function toolPane(rail: HTMLElement) {
   }
   return { cancel: stop, reset() {
     stop()
+    collapsePane(pane, false)
+    workspace.style.removeProperty('--mobile-width')
     pane.style.cssText = ''
     dock('left')
   } }
