@@ -44,9 +44,9 @@ export const sliderStyles = `
 .slider-steps button:hover { background:#ffffff18; color:white }
 .slider-steps button::before {
   content:""; width:5px; height:5px; border:solid currentColor; border-width:1px 1px 0 0;
-  transform:translateY(1px) rotate(-45deg);
+  align-self:end; transform:translateY(1px) rotate(-45deg);
 }
-.slider-steps button:last-child::before { transform:translateY(-1px) rotate(135deg) }
+.slider-steps button:last-child::before { align-self:start; transform:translateY(-1px) rotate(135deg) }
 @media (pointer:coarse) {
   .range-setting label { grid-template-rows:auto 27px }
   .range-setting input[type=range] { height:28px }

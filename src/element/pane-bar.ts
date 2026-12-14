@@ -59,7 +59,7 @@ export const paneBarStyles = `
   background:#35373c; color:#9ca2ab; cursor:grab; flex:0 0 21px; touch-action:none;
   border-bottom:1px solid #242529; box-shadow:inset -1px 0 var(--line); display:flex; align-items:center; justify-content:space-between
 }
-.pane-bar:hover, .panel header:hover { background-color:#3c3f46; color:#d8dfeb }
+.pane-bar:hover { background-color:#3c3f46; color:#d8dfeb }
 .pane-bar:active, .panel header:active { cursor:grabbing }
 .pane-collapse, .pane-grip { display:grid; place-items:center; width:18px; height:100%; min-height:0; border:0; border-radius:0 }
 .pane-collapse svg { width:14px; height:14px; stroke-width:1.3; pointer-events:none }

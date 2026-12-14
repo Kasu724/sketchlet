@@ -18,11 +18,13 @@ export function colorPanel(host: SketchletCanvas) {
   const content = document.createElement('div')
   content.className = 'color-panel'
   content.innerHTML = `
-    <div class="wheel">
-      <div class="hue" role="slider" tabindex="0" aria-label="Hue" aria-valuemin="0" aria-valuemax="359"><i></i></div>
-      <div class="sv" tabindex="0" role="group" aria-label="Saturation and brightness. Use arrow keys."><i></i></div>
-      <button class="back" title="Swap colors (X)" aria-label="Swap colors"></button>
-      <input type="color" aria-label="Custom pen color" title="Foreground color">
+    <div class="wheel-space">
+      <div class="wheel">
+        <div class="hue" role="slider" tabindex="0" aria-label="Hue" aria-valuemin="0" aria-valuemax="359"><i></i></div>
+        <div class="sv" tabindex="0" role="group" aria-label="Saturation and brightness. Use arrow keys."><i></i></div>
+        <button class="back" title="Swap colors (X)" aria-label="Swap colors"></button>
+        <input type="color" aria-label="Custom pen color" title="Foreground color">
+      </div>
     </div>
     <div class="readout">
       <input type="text" maxlength="7" spellcheck="false" aria-label="Hex color">

@@ -255,3 +255,32 @@ test('resize the dock, panel and floating edges and restore defaults', async ({ 
   expect((await box(dock)).width).toBe(initial.width)
   await expect(floating).toHaveCount(0)
 })
+
+test('the wheel shrinks before scrolling and grows back with its panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 960 })
+  const panel = dockGroups(page).first()
+  const wheel = panel.locator('.wheel')
+  const content = panel.locator('.color-panel')
+  const resizeTo = async (height: number) => {
+    const handle = panel.locator('[data-edge=panel]')
+    const current = await box(handle)
+    await dragAt(page, handle, current.x + current.width / 2,
+      current.y + current.height / 2 + height - (await box(panel)).height)
+    const rect = await box(wheel)
+    expect(rect.height).toBeCloseTo(rect.width, 0)
+    return rect.width
+  }
+  const overflow = () => content.evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight])
+  const initial = (await box(wheel)).width
+  expect(await overflow()).toEqual([0, 0])
+  const smaller = await resizeTo(280)
+  expect(smaller).toBeLessThan(initial)
+  expect(smaller).toBeGreaterThan(155)
+  expect(await overflow()).toEqual([0, 0])
+  const swatches = await box(content.locator('.swatches'))
+  expect(swatches.y + swatches.height).toBeLessThanOrEqual((await box(panel)).y + (await box(panel)).height)
+  expect(await resizeTo(210)).toBeCloseTo(155, 0)
+  expect((await overflow())[1]).toBeGreaterThan(0)
+  expect(await resizeTo(380)).toBeCloseTo(initial, 0)
+  expect(await overflow()).toEqual([0, 0])
+})
