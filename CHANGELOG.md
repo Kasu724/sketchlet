@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-rc.3 · Local candidate
+
+- Separate zoom and rotation resets. Drag horizontally with Zoom to change magnification.
+- Added Fill and Enclose and fill with per-tool settings. Version 4 saves the selected areas for undo, replay and PNG export.
+- Added adjustable stabilization per pen and eraser preset and editable sliders with stepper buttons.
+- Replaced the panel movement menu with draggable headers and pane grips. Resize docked or floating panes and widen the tool strip to wrap icons.
+
 ## 0.2.0-rc.2 · Local candidate
 
 - Added precise insertion markers for tabs, stacked panels and toolbar groups. Reset panels also restores tool order.

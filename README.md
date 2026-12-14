@@ -16,7 +16,7 @@ Open the local Vite URL. The playground consumes the built entry. Restart the de
 
 ## Embed
 
-This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.2.tgz` in the consumer. The unscoped npm identifier is provisional.
+This is a local MIT release candidate. To try it in a separate project, run `npm pack` here, then `npm install /path/to/sketchlet-0.2.0-rc.3.tgz` in the consumer. The unscoped npm identifier is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -43,13 +43,28 @@ Register the element as above. Studio uses the height you give it, defaulting to
 ### Arrange the workspace
 
 - Drag a panel tab over the left or right half of another tab. The red vertical line shows exactly where it will go, including within its own group. Drop on a shaded panel body to make the dragged tab first.
-- A horizontal line across the dock inserts a panel above, below, or between panels. Drop over the canvas to float, or at the outer left or right edge to dock. The ••• menu also moves panels. Escape cancels a drag.
+- A horizontal line across the dock inserts a panel above, below, or between panels. Drop over the canvas to float, or at the outer left or right edge to dock. Escape cancels a drag.
+- Grab the empty part of a tab header to move the whole tab group. Drag the grip bar above the stack to move the entire pane. Dropping a stack on an occupied side swaps the two stacks.
+- Drag the inner edge of a dock to change its width or a panel's bottom edge to change its height. Floating panes have four resize edges and a bottom-right corner grip. The brush size grid wraps with the pane.
+- On desktop, drag the grip above the tools to float them or dock them beside either side of the drawing area. Drag the tool strip's inner edge to make room for multiple columns. In a wide strip, insert tools to the left or right of an icon.
 - Drag a vertical toolbar icon above or below another tool. A thin line inserts it in that group. The thicker line on a separator or beyond the first or last tool creates a separate group. On a scrollable touch toolbar, hold a tool briefly before dragging. With a tool focused, use Alt + ↑/↓ to move it or Alt + Shift + ↑/↓ to create a group.
 - Reset panels restores the initial layout and tool order. On narrow screens use Toggle panels to show or hide the panels.
 
 ### Brush presets
 
 Choose a preset in **Sub Tool**, then edit **Tool Property**. The size grid has 40 stops from 0.7 to 2000 px. Each preset remembers its size and settings while the workspace stays open. Opacity caps the whole stroke. Flow controls each dab. Hardness, spacing, roundness, angle and pressure change the tip and stroke. Right-click a pen or eraser preset, or focus it and press Shift + F10, to duplicate, rename, delete or reset it. A duplicate starts with independent copies of the current settings. Reset keeps the name. Deleting the selected preset selects a neighbor. The last pen and eraser are protected. Use the hue ring and inner saturation/brightness square, or paste a hex color. The arrow keys adjust the focused color control.
+
+Drag a slider, edit its number, or use the stepper arrows. **Stabilization** smooths pen and eraser movement from 0 (off) to 100 (strongest). It preserves pressure and the stroke endpoint. Each preset remembers its own setting. The document stores the resulting coordinates so a saved sketch needs no input filter on replay.
+
+### Fill
+
+Press **G** with the canvas focused or choose the bucket on the tools strip. Choose a mode in **Sub Tool** and adjust it in **Tool Property**.
+
+- **Fill** paints the connected pixels matching the clicked color and transparency. Uncheck **Apply to connected pixels only** to match across the sheet.
+- **Enclose and fill** uses a freehand loop. Draw around one or more closed areas and release. Regions crossing the loop stay untouched. Choose transparent pixels, include translucent pixels, or match all enclosed colors. Escape cancels the loop. Use **Lasso fill** under Line and shape when you want the loop itself painted.
+- **Close gap** bridges small breaks in boundaries, with five levels in drawing pixels. **Tolerance** controls color and alpha matching. **Area scaling** grows or shrinks the mask by up to 10 pixels. Adjust opacity and anti-aliasing independently for each mode.
+
+Both modes sample the single drawing surface at 1200 × 900, including previous fills and erasures. The display background is excluded. A fill is one undo step. Small gaps, very thin lines and soft edges can change the selected area. Undo and adjust the settings if a color spills.
 
 ### Lines and shapes
 
@@ -70,7 +85,9 @@ Focus the drawing canvas first. Use Command in place of Ctrl on Mac. Zoom, pan, 
 | --- | --- |
 | Pen, eraser, eyedropper | B or P, E, I |
 | Line and shape | U |
-| Pan, zoom, rotate | H, Z, R and drag horizontally to rotate |
+| Fill | G |
+| Pan, zoom, rotate | H, Z, R. Drag horizontally to zoom or rotate. Right zooms in, left zooms out. |
+| Reset zoom or rotation | Use the button next to the corresponding controls. Each preserves flips and the other setting. |
 | Temporary pan or color sample | Hold Space and drag, or Alt-click to sample |
 | Zoom in, zoom out, reset view | Ctrl +, Ctrl −, Ctrl 0 or Escape to reset |
 | Rotate by 15° | Comma or period |
@@ -157,7 +174,7 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
 - `undo(): boolean` removes the last stroke or clear. `clear(): boolean` adds an undoable boundary. Both return false for a no-op. When either finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
-- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. Empty means no pen operations since the last clear, independent of how much ink was erased.
+- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means no pen or fill operations since the last clear, independent of how much ink was erased.
 
 ### Export a saved document
 
@@ -193,7 +210,7 @@ Dimensions are fixed. Each stroke has at least one [x, y, pressure] triple of fi
 
 ## Version 2
 
-A document containing Studio strokes and no filled paths uses version 2, including when those strokes precede a clear. Figure outlines use ordinary samples. Version 1 strokes and clear operations can coexist with Studio strokes. Undoing the last Studio stroke returns the drawing to version 1. Older version 1 readers need an upgrade to open version 2. Snapshots contain every setting needed to replay used brushes without the original brush files.
+A document containing Studio strokes without filled paths or area fills uses version 2, including when those strokes precede a clear. Figure outlines use ordinary samples. Version 1 strokes and clear operations can coexist with Studio strokes. Undoing the last Studio stroke returns the drawing to version 1. Older version 1 readers need an upgrade to open version 2. Snapshots contain every setting needed to replay used brushes without the original brush files.
 
 ```json
 {
@@ -212,13 +229,19 @@ A Studio stroke adds a `brush` object. Opacity, flow and roundness range from 1 
 
 ## Version 3
 
-A document with any filled path in history uses version 3. It retains the version 2 fields and adds optional `fill: true` on pen strokes with brush settings, no sampled tip, and at least three points. The renderer closes the path, uses the even-odd fill rule and applies brush opacity once. Older Sketchlet releases cannot read version 3. Undoing the last filled path returns the document to the earliest version that represents the remaining history.
+A document with filled paths and no area fills in history uses version 3. It retains the version 2 fields and adds optional `fill: true` on pen strokes with brush settings, no sampled tip, and at least three points. The renderer closes the path, uses the even-odd fill rule and applies brush opacity once. Older Sketchlet releases cannot read version 3. Undoing the last filled path returns the document to the earliest version that represents the remaining history.
+
+## Version 4
+
+A drawing with a bucket or enclosure fill in its history uses version 4. Earlier operations remain valid. Each `AreaFill` has `type: 'fill'`, a six-digit hex `color`, `opacity` from 1 to 100 and a nonempty `runs` array of flattened integer triples. Each triple stores a zero-based row-major starting pixel, a positive horizontal length and coverage from 1 to 255 on the intrinsic grid. Spans are ordered, disjoint and stay inside one row. Each span costs one sample against the document limit. Keeping the mask makes replay independent of zoom and later edits.
+
+This reader loads versions 1–4. Older releases cannot open version 4. Undoing the last area fill returns to the earliest compatible version. PNG export remains available for other readers.
 
 ## Browser and access targets
 
 Minimum targets are Chrome and Edge 105, Android Chrome 105, Firefox 110, Safari and iOS Safari 16.4. These are design targets for native custom elements, Pointer Events, ResizeObserver and modern CSS. Coalesced events are optional. Browser automation covers current Playwright Chromium, Firefox and WebKit engines. Real mobile and pen hardware require separate checks.
 
-Controls support the keyboard. Ctrl/Cmd+Z is scoped to the focused Studio canvas or non-editable compact widget controls. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
+Toolbar actions and settings support the keyboard. Moving and resizing panes requires a pointer. Ctrl/Cmd+Z is scoped to the focused Studio canvas or non-editable compact widget controls. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
 
 ## License
 
