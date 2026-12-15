@@ -26,6 +26,8 @@ export const detailDefaults = {
   densityPressureCurve: [0, 25, 50, 75, 100] as number[],
   thicknessPressure: 0, thicknessPressureCurve: [0, 25, 50, 75, 100] as number[],
   sizeTiltMax: 100,
+  /** A mouse or touch stroke has no tilt reading, even when its preset uses tilt. */
+  ignoreTilt: false,
   // Tilt input runs from upright to horizontal.
   sizeTiltCurve: [100, 75, 50, 25, 0] as number[],
   opacityTiltCurve: [100, 75, 50, 25, 0] as number[],

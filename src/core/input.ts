@@ -283,11 +283,14 @@ export class Input {
 
   #down = (event: PointerEvent): void => {
     if (event.defaultPrevented || this.#active || !event.isPrimary || event.button !== 0) return
-    const brush = this.brush()
+    let brush = this.brush()
     if (!brush) return
 
     const detail = brush.brush?.detail
     const pen = event.pointerType === 'pen'
+    if (!pen && brush.brush && detail && (detail.sizeTilt || detail.opacityTilt || detail.densityTilt || detail.sizeTiltMax)) {
+      brush = { ...brush, brush: { ...brush.brush, detail: { ...detail, ignoreTilt: true } } }
+    }
     const usePressure = pen && supportsPressure(brush)
     const sample = this.#sample(event, this.bounds(), usePressure ? penPressure(event.pressure) : 0.5)
     if (!sample) return

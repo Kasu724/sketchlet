@@ -38,6 +38,8 @@ test('pressure, tilt and speed change the intended brush output', async ({ page 
       densityTilt: measure({ densityTilt: 100, densityTiltCurve: upward }, sparse),
       densitySpeed: measure({ densitySpeed: 90 }, sparse),
       thicknessPressure: measure({ thicknessPressure: 100, thicknessPressureCurve: downward }),
+      noTilt: measure({ ignoreTilt: true, sizeTilt: 100, opacityTilt: 100, densityTilt: 100,
+        sizeTiltCurve: [0, 0, 0, 0, 0] }),
     }
   }, brush)
 
@@ -51,6 +53,8 @@ test('pressure, tilt and speed change the intended brush output', async ({ page 
   expect(result.densityPressure[0].alpha).toBeGreaterThan(result.densityPressure[1].alpha * 2)
   expect(result.densityTilt[1].alpha).toBeGreaterThan(result.densityTilt[0].alpha * 2)
   expect(result.densitySpeed[0].alpha).toBeGreaterThan(result.densitySpeed[1].alpha * 2)
+  expect(result.noTilt[0].alpha).toBe(255)
+  expect(result.noTilt[1].alpha).toBe(255)
 })
 
 test('dab spacing follows a tip that narrows with pressure, tilt or speed', async ({ page }) => {
@@ -63,15 +67,17 @@ test('dab spacing follows a tip that narrows with pressure, tilt or speed', asyn
       const motion = samples.flatMap((_, i) => i < 10 ? [0, 0, 0] : [1, 1, 0])
       pad.loadDocument({ version: 5, width: 1200, height: 900, operations: [
         { type: 'stroke', tool: 'pen', color: '#202532', size: 80, samples, motion,
-          brush: { ...base, pressure, spacing: 25, detail } },
+          brush: { ...base, pressure, spacing: detail.thicknessPressure ? 10 : 25,
+            roundness: detail.thicknessPressure ? 50 : 100, angle: detail.thicknessPressure ? 90 : 0, detail } },
       ] })
       const { data } = context.getImageData(canvas.width * .42, canvas.height * .5, canvas.width * .38, 1)
       return data.filter((value, index) => index % 4 === 3 && value === 0).length
     }
     return [countGaps({ pressureCurve: [0, 25, 50, 75, 100] }, true),
-      countGaps({ sizeTilt: 90 }, false), countGaps({ sizeSpeed: 90 }, false)]
+      countGaps({ sizeTilt: 90 }, false), countGaps({ sizeSpeed: 90 }, false),
+      countGaps({ thicknessPressure: 100 }, false)]
   }, brush)
-  expect(gaps).toEqual([0, 0, 0])
+  expect(gaps).toEqual([0, 0, 0, 0])
 })
 
 test('an imported response affects pen input and replays from its saved stroke', async ({ page }, info) => {

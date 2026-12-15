@@ -145,6 +145,23 @@ test('snapshots an independent seed, pressure curve, tip table and motion after 
   expect(() => drawing.loadDocument({ ...saved, tips: [] })).toThrow('Invalid Sketchlet stroke')
 })
 
+test('retains shared pressure curves on older v5 strokes and independent linear ink on new strokes', () => {
+  const curve = [0, 12, 35, 60, 100]
+  const brush = { ...solid, detail: { pressureCurve: curve, opacityPressure: 80, densityPressure: 50 } }
+  const drawing = new Drawing(canvas())
+  drawing.loadDocument({ version: 5, ...surface, operations: [stroke(brush)] })
+  expect(firstStroke(drawing).brush?.detail).toMatchObject({ opacityPressureCurve: curve, densityPressureCurve: curve })
+  drawing.undo()
+  drawing.begin({ ...pen, brush }, center)
+  drawing.finish()
+  const saved = drawing.getDocument()
+  drawing.loadDocument(saved)
+  const linear = [0, 25, 50, 75, 100]
+  expect(firstStroke(drawing).brush?.detail).toMatchObject({
+    pressureCurve: curve, opacityPressureCurve: linear, densityPressureCurve: linear,
+  })
+})
+
 test('rolls back tip budget reservations across failed starts and frees all masks on undo', () => {
   const drawing = new Drawing(canvas())
   const mask = (n: number): BrushTip => ({ width: 256, height: 256, alpha: btoa(String.fromCharCode(n) + '\0'.repeat(65535)) })
@@ -218,6 +235,8 @@ test('mouse motion uses steady pen orientation while supplying brush speed', () 
   element.dispatchEvent(pointer('pointermove', { pointerType: 'mouse', clientX: 100, tiltX: 60 }, 50))
   element.dispatchEvent(pointer('pointerup', { pointerType: 'mouse', clientX: 100 }, 55))
   expect(firstStroke(drawing).motion).toEqual([0, 0, 0, 0, 1, 0])
+  expect(firstStroke(drawing).brush?.detail?.ignoreTilt).toBe(true)
+  expect(brush.brush.detail).not.toHaveProperty('ignoreTilt')
   expect(firstStroke(drawing).samples.map(point => point[2])).toEqual([0.5, 0.5])
 })
 

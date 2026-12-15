@@ -59,6 +59,7 @@ export function brushDetail(brush: BrushSettings): Detail | undefined {
   return {
     ...detailDefaults,
     ...detail,
+    ...(detail.ignoreTilt && { sizeTilt: 0, sizeTiltMax: 100, opacityTilt: 0, densityTilt: 0 }),
     shape,
     dualShape: detail.dualShape ?? (brush.dualTip ? 'material' : 'round'),
   }
@@ -354,7 +355,9 @@ export class AdvancedStroke {
     const gapJitter = primary && this.detail.gapRandom ?
       dynamics(this.detail.gapRandom, 0.5 + lane.random()) : 1
     const scale = this.#sizeScale(stroke, lane, point, this.#progress(position))
-    const size = primary && this.detail.minPixel ? Math.max(1 / stroke.size, scale) : scale
+    // Dense tips must also overlap when pressure compresses just the short axis.
+    const thickness = primary && this.settings.spacing <= 10 && !this.detail.spray ? this.#thickness(stroke, point) : 1
+    const size = primary && this.detail.minPixel ? Math.max(1 / stroke.size, scale * thickness) : scale * thickness
     return Math.max(0.35, lane.spacing * size * gapJitter) * Math.max(1, lane.count / 8192)
   }
 

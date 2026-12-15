@@ -1,4 +1,4 @@
-import { maxOperations, maxSamples, sizes, surface } from '../contract.js'
+import { detailDefaults, maxOperations, maxSamples, sizes, surface } from '../contract.js'
 import type { AreaFill, BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
 import { cloneDetail, inRange, readDetail, readMotion } from './detail.js'
 
@@ -128,6 +128,14 @@ function readSettings(value: unknown, table?: BrushTip[]): BrushSettings | undef
   if (value.detail !== undefined) {
     const detail = readDetail(value.detail)
     if (!detail) return
+    // Earlier v5 documents shared the size curve with pressure-sensitive
+    // ink. Store each active channel explicitly on new strokes so a later
+    // load can distinguish an independent linear response from that legacy one.
+    if (detail.pressureCurve) {
+      const fallback = table ? detail.pressureCurve : detailDefaults.pressureCurve
+      if (detail.opacityPressure) detail.opacityPressureCurve ??= [...fallback]
+      if (detail.densityPressure) detail.densityPressureCurve ??= [...fallback]
+    }
     settings.detail = detail
   }
   for (const field of tipFields) {

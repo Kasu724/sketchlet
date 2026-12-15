@@ -4,7 +4,7 @@ import { orientation } from '../core/input.js'
 import { Renderer } from '../core/render.js'
 import { supportsPressure, variesPressure, type PackedStroke } from '../core/model.js'
 
-interface TestPath { points: Sample[]; motion: number[] }
+interface TestPath { points: Sample[]; motion: number[]; pen: boolean }
 const example: Sample[] = Array.from({ length: 101 }, (_, i) => {
   const t = i / 100
   return [.07 + .86 * t, .5 - .065 * Math.sin(2 * Math.PI * t), Math.sin(t * Math.PI)]
@@ -37,6 +37,7 @@ export function renderSample(brush: BrushPreset, color: string, tool: Tool, test
     pressureSensitive: false,
   }
   stroke.pressureSensitive = sensitive && supportsPressure(stroke)
+  if (test && !test.pen && motion) stroke.brush!.detail = { ...detail, ignoreTilt: true }
   const renderer = new Renderer(context)
   if (tool === 'eraser' || brush.detail?.blend === 'destination-out') {
     renderer.replay([{ type: 'stroke', tool: 'pen', size: 300, color: '#526887',
@@ -76,7 +77,7 @@ export function testSurface(image: HTMLImageElement, refresh: () => void) {
     event.preventDefault()
     image.setPointerCapture(event.pointerId)
     pointer = event.pointerId
-    path = { points: [], motion: [] }
+    path = { points: [], motion: [], pen: event.pointerType === 'pen' }
     add(event)
     refresh()
   }
