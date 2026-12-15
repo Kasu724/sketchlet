@@ -1,4 +1,5 @@
 import { selectionUI, selectionUIStyles } from './selection.js'
+import { lassoPath } from './selection-tool.js'
 import type { SketchletCanvas } from '../contract.js'
 import type { Drawing } from '../core/drawing.js'
 import type { Navigation, Action, Mode } from './navigation.js'
@@ -17,7 +18,7 @@ import type { LayerEdit } from '../core/layers.js'
 
 const paths = {
   move: 'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4',
-  selection: 'M5 13C-1 9 6 3 13 3s11 4 7 9c-3 4-11 6-15 4-3-2 0-6 3-4 3 2-1 6-5 8',
+  selection: lassoPath,
   layers: 'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   pen: 'M15 3l6 6-4 4-3 6-11 2 2-11 6-3zM3 21l7-7m-1-1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0M11 7l6 6',
   eraser: 'M4 17l-1-1a2 2 0 0 1 0-3L13 3a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3L11 21H8zM7 9l8 8M9 21h12',
@@ -109,7 +110,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   const selection = selectionUI(host, nav, canvas, viewport, drawing, changed, overview.refresh, dismiss)
   const layers = layerPanel(change => selection.guard(() => edit(change)), value => drawing.previewOpacity(value))
   const brushes = brushPanels(host)
-  nav.bindViewport(viewport, brushes.current)
+  nav.bindViewport(viewport, brushes.current, () => selection.name === 'Lasso')
   const rail = toolRail(get('.rail'))
   const figures = figureTools(host, nav, canvas, viewport, commit, dismiss)
   const fills = fillTools(host, nav, canvas, viewport, area, dismiss)

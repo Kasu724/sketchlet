@@ -3,8 +3,9 @@ import type { Point } from '../core/region.js'
 import type { Navigation } from './navigation.js'
 
 const { width, height } = surface
+export const lassoPath = 'M5 13C-1 9 6 3 13 3s11 4 7 9c-3 4-11 6-15 4-3-2 0-6 3-4 3 2-1 6-5 8'
 const icons = {
-  Lasso: 'M5 13C-1 9 6 3 13 3s11 4 7 9c-3 4-11 6-15 4-3-2 0-6 3-4 3 2-1 6-5 8',
+  Lasso: lassoPath,
   Rectangle: 'M4 4H20V20H4Z',
   Ellipse: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0',
   Polyline: 'M3 12 12 3 12 9 21 8 19 17 10 21Z',

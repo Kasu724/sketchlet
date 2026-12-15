@@ -74,11 +74,11 @@ export class Navigation {
     }
   }
 
-  bindViewport(viewport: HTMLElement, current: () => BrushPreset) {
+  bindViewport(viewport: HTMLElement, current: () => BrushPreset, lasso: () => boolean) {
     // Navigation can start on either surface. Only the sheet receives drawing input.
     // Give touch hit testing a target here so nearby resize handles don't steal taps.
     viewport.tabIndex = -1
-    this.#outline = brushCursor(viewport, this, current)
+    this.#outline = brushCursor(viewport, this, current, lasso)
     const frame = viewport.parentElement!
     const bind = (axis: 'x' | 'y') => scrollbar(frame, axis, offset => {
       if (this.host.disabled || this.#drag) return
@@ -90,7 +90,8 @@ export class Navigation {
     const track = (event: PointerEvent) => {
       if (!event.isPrimary) return
       this.#alt = event.altKey
-      this.#pointer = event.pointerType === 'touch' ? undefined : event
+      this.#pointer = event.pointerType === 'touch' || (event.target !== viewport && event.target !== this.canvas)
+        ? undefined : event
       this.cursor()
     }
     viewport.addEventListener('pointermove', track)
@@ -168,9 +169,10 @@ export class Navigation {
   }
 
   cursor() {
-    const drawing = !this.host.disabled && !this.#drag && (this.mode === 'pen' || this.mode === 'eraser')
+    const drawing = !this.host.disabled && !this.#drag &&
+      (this.mode === 'pen' || this.mode === 'eraser' || this.mode === 'selection')
     const pointer = drawing ? this.#pointer : undefined
-    this.#outline(this.#alt ? undefined : pointer)
+    this.#outline.draw(this.#alt ? undefined : pointer)
     this.canvas.style.cursor = this.host.disabled ? 'default' : pointer ? (this.#alt ? 'copy' : 'none')
       : this.#drag?.mode === 'hand' ? 'grabbing' : cursors[this.mode]
     const viewport = this.canvas.parentElement
@@ -269,6 +271,7 @@ export class Navigation {
     this.#bars.y.sync(this.y, maxY, height)
     this.canvas.style.transform = 'translate(' + this.x + 'px,' + this.y + 'px) rotate(' + this.angle +
       'deg) scale(' + (this.mirror ? -this.zoom : this.zoom) + ',' + (this.vertical ? -this.zoom : this.zoom) + ')'
+    this.#outline.projectPaper()
     this.cursor()
     this.update()
   }
