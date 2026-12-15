@@ -27,6 +27,7 @@ export function colorPanel(host: SketchletCanvas) {
       </div>
     </div>
     <div class="readout">
+      <button type="button" class="transparent-ink" title="Transparent ink (C)" aria-label="Transparent ink" aria-pressed="false"></button>
       <input type="text" maxlength="7" spellcheck="false" aria-label="Hex color">
       <output></output>
     </div>
@@ -40,6 +41,10 @@ export function colorPanel(host: SketchletCanvas) {
   const hex = content.querySelector<HTMLInputElement>('input[type=text]')!
   const output = content.querySelector('output')!
   const back = content.querySelector<HTMLButtonElement>('.back')!
+  const ink = content.querySelector<HTMLButtonElement>('.transparent-ink')!
+  const transparent = () => ink.getAttribute('aria-pressed') === 'true'
+  const useColor = () => ink.setAttribute('aria-pressed', 'false')
+  const toggle = () => { ink.setAttribute('aria-pressed', String(!transparent())); sync() }
   const swatches = content.querySelectorAll<HTMLButtonElement>('[data-color]')
   let h = 0, s = 0, v = 0, last = '', secondary = '#ffffff'
 
@@ -66,7 +71,7 @@ export function colorPanel(host: SketchletCanvas) {
     input.value = hex.value = color
     output.textContent = 'R ' + r + '   G ' + g + '   B ' + b
     back.style.background = secondary
-    for (const swatch of swatches) swatch.setAttribute('aria-pressed', String(swatch.dataset.color === color))
+    for (const swatch of swatches) swatch.setAttribute('aria-pressed', String(!transparent() && swatch.dataset.color === color))
   }
 
   function commit() {
@@ -115,5 +120,5 @@ export function colorPanel(host: SketchletCanvas) {
   }
   hex.onkeydown = event => { if (event.key === 'Enter') hex.blur() }
   for (const button of swatches) button.onclick = () => { host.color = button.dataset.color! }
-  return { label: 'Color', content, sync, swap }
+  return { label: 'Color', content, sync, swap, ink, transparent, toggle, useColor }
 }

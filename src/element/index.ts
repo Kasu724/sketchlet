@@ -21,7 +21,7 @@ export function createElementClass(): CustomElementConstructor {
     #penSize: number = sizes.pen.initial
     #eraserSize: number = sizes.eraser.initial
     #canvas = this.ownerDocument.createElement('canvas')
-    #drawing = new Drawing(this.#canvas)
+    #drawing = new Drawing(this.#canvas, true)
     #navigation = new Navigation(this.#canvas, this, () => this.#input.finish(), () => this.#input.refresh())
     #input = new Input(this.#canvas, this.#drawing, () => {
       if (this.disabled || this.#navigation.auxiliary) return null
@@ -29,7 +29,7 @@ export function createElementClass(): CustomElementConstructor {
       const diameter = this.tool === 'pen' ? this.penSize : this.eraserSize
       const scale = brush.detail?.screenSize ? this.#navigation.bounds().width / 1200 : 1
       return {
-        tool: this.tool,
+        tool: this.#studio.transparent() ? 'eraser' : this.tool,
         color: this.color,
         brush,
         size: Math.max(.7, Math.min(2000, diameter / (scale || 1))),
@@ -47,12 +47,21 @@ export function createElementClass(): CustomElementConstructor {
         this.#changed('stroke')
         return true
       },
+    }, edit => {
+      if (this.disabled) return
+      const revision = this.#historyRevision
+      this.#input.finish()
+      if (this.disabled || revision !== this.#historyRevision) return
+      this.#studio.cancelShapes()
+      if (this.#drawing.editLayer(edit)) this.#changed('layer')
+      else this.#sync()
     })
 
     connectedCallback() {
       this.#sync()
       this.#navigation.connect()
       this.#input.connect()
+      this.#studio.refresh()
     }
 
     disconnectedCallback() {
@@ -76,6 +85,7 @@ export function createElementClass(): CustomElementConstructor {
     #changed(reason: ChangeDetail['reason']) {
       if (reason !== 'stroke') this.#historyRevision++
       this.#sync()
+      this.#studio.refresh()
       this.dispatchEvent(new CustomEvent<ChangeDetail>('sketchlet-change', {
         bubbles: true,
         composed: true,
@@ -102,6 +112,7 @@ export function createElementClass(): CustomElementConstructor {
       const color = hexColor(value)
       if (!color) throw new TypeError('Expected #RRGGBB')
       this.#color = color
+      this.#studio.useColor()
       this.#sync()
     }
 

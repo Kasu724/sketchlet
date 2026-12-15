@@ -161,6 +161,13 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
   range.onpointerdown = () => {
     if (!disabled && active) opacityEdit = { id: active.id, initial: active.opacity, cancelled: false }
   }
+  // WebKit blurs a range after mousedown. Keep Escape local to this drag.
+  range.onmousedown = () => {
+    const draft = opacityEdit
+    if (draft) setTimeout(() => {
+      if (draft === opacityEdit && !draft.cancelled && range.isConnected && !focused()) range.focus({ preventScroll: true })
+    }, 0)
+  }
   range.onpointercancel = cancelOpacity
   range.onkeydown = event => {
     if (event.key === 'Escape' && opacityEdit) {

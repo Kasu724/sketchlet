@@ -10,8 +10,12 @@ import { enhanceSliders } from './sliders.js'
 import { panels, panelStyles } from './panels.js'
 import { studioStyles } from './studio-styles.js'
 import { scrollStyles } from './scrollbars.js'
+import { navigatorPanel, navigatorStyles } from './navigator.js'
+import { layerPanel, layerStyles } from './layer-panel.js'
+import type { LayerEdit } from '../core/layers.js'
 
 const paths = {
+  layers: 'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   pen: 'M15 3l6 6-4 4-3 6-11 2 2-11 6-3zM3 21l7-7m-1-1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0M11 7l6 6',
   eraser: 'M4 17l-1-1a2 2 0 0 1 0-3L13 3a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3L11 21H8zM7 9l8 8M9 21h12',
   hand: 'M7 13V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v8-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-13 4l-4-7c-1-2 1-3 3-1z',
@@ -36,8 +40,9 @@ function button(key: keyof typeof paths, text: string, shortcut = '') {
   return `<button data-id="${key}" aria-label="${text}" title="${text} ${shortcut}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg></button>`
 }
 
-export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanvasElement, nav: Navigation, commit: CommitFigure, area: FillActions) {
-  root.innerHTML = `<style>${studioStyles}${scrollStyles}${panelStyles}${railStyles}${presetStyles}${figureStyles}${fillStyles}</style>
+export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanvasElement, nav: Navigation,
+  commit: CommitFigure, area: FillActions, edit: (change: LayerEdit) => void) {
+  root.innerHTML = `<style>${studioStyles}${scrollStyles}${panelStyles}${railStyles}${presetStyles}${figureStyles}${fillStyles}${navigatorStyles}${layerStyles}</style>
   <div class="studio">
     <div class="workspace">
       <aside class="dock left"></aside>
@@ -56,6 +61,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
           ${button('out', 'Zoom out', '(Ctrl −)')}<span data-id="percent"></span>${button('in', 'Zoom in', '(Ctrl +)')}${button('resetZoom', 'Reset zoom')}
           ${button('left', 'Rotate left', '(,)')}<span class="angle"></span>${button('right', 'Rotate right', '(.)')}${button('resetRotation', 'Reset rotation')}
           ${button('mirror', 'Flip horizontally', '(M)')}${button('vertical', 'Flip vertically', '(Shift M)')}
+          ${button('layers', 'Navigator and layers')}
           <span class="space"></span><button data-id="layout">Reset panels</button>
           <button data-id="help" aria-label="Shortcuts" title="Shortcuts">?</button>
         </div>
@@ -81,6 +87,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <dt>Flip horizontal / vertical</dt><dd>M / Shift M</dd>
       <dt>Brush size</dt><dd>[ / ]</dd>
       <dt>Swap colors</dt><dd>X</dd>
+      <dt>Transparent ink</dt><dd>C</dd>
       <dt>Undo</dt><dd>Ctrl Z</dd>
       <dt>Redo</dt><dd>Ctrl Shift Z or Ctrl Y</dd></dl>
       <p>Drag a tab to a header gap to order it, a panel body to make it first, or a panel edge to stack it. Drag empty header space for the whole panel or the top bar for the entire pane. Use the double arrows to collapse or expand a pane. Drag the three lines or an edge to resize.</p>
@@ -93,6 +100,9 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   const viewport = get('.viewport')
   viewport.prepend(canvas)
   const colors = colorPanel(host)
+  const overview = navigatorPanel(nav, canvas)
+  let drawingState: Drawing | undefined
+  const layers = layerPanel(edit, value => drawingState?.previewOpacity(value))
   const brushes = brushPanels(host)
   nav.bindViewport(viewport, brushes.current)
   const rail = toolRail(get('.rail'))
@@ -106,6 +116,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     { tabs: [colors], weight: 43 },
     { tabs: [subtools, properties], weight: 26 },
     { tabs: [brushes.size], weight: 31 },
+    { tabs: [overview], weight: 46, side: 'right' },
+    { tabs: [layers], weight: 54, side: 'right' },
   ])
   enhanceSliders(workspace)
   const modes: Mode[] = ['zoom', 'hand', 'rotate', 'pen', 'eraser', 'picker', 'figure', 'fill']
@@ -116,7 +128,21 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   control('close').onclick = () => dialog.close()
 
   function focus() { canvas.focus({ preventScroll: true }) }
+  function toggleInk() {
+    if (host.disabled) return
+    colors.toggle()
+    if (nav.mode !== 'pen') nav.select('pen')
+    nav.update()
+    dismiss()
+    focus()
+  }
+  colors.ink.onclick = toggleInk
   const shortcut = (event: KeyboardEvent) => {
+    if (event.target === canvas && !event.defaultPrevented && !event.isComposing && event.key.toLowerCase() === 'c' &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat) {
+      event.preventDefault()
+      toggleInk()
+    }
     if (event.target === canvas && !host.disabled && event.key === '?' && !event.ctrlKey && !event.metaKey) {
       event.preventDefault()
       dialog.showModal()
@@ -124,6 +150,14 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   }
   workspace.addEventListener('keydown', shortcut)
   control('layout').onclick = () => { cancel(); windows.reset(); rail.reset(); delete workspace.dataset.panels }
+  control('layers').onclick = () => {
+    if (workspace.dataset.panels === 'right') dismiss()
+    else {
+      windows.reveal(layers)
+      workspace.dataset.panels = 'right'
+    }
+    focus()
+  }
   function dismiss() {
     if (workspace.clientWidth < 720) delete workspace.dataset.panels
   }
@@ -146,6 +180,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   nav.swap = colors.swap
   let shown: 'fill' | 'figure' | undefined
   nav.update = () => {
+    overview.sync()
     for (const mode of modes) control(mode).setAttribute('aria-pressed', String(nav.mode === mode))
     control('percent').textContent = Math.round(nav.zoom * 100) + '%'
     get('.angle').textContent = nav.angle + '°'
@@ -165,7 +200,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       }
     }
     get('.active').textContent = fill ? fills.name + '   /   ' + host.color.toUpperCase() : (figure ? figures.name : nav.auxiliary ? control(nav.auxiliary).getAttribute('aria-label') : brushes.current().name)
-      + '   /   ' + brushes.current().size + ' px   /   ' + host.color.toUpperCase()
+      + '   /   ' + brushes.current().size + ' px   /   ' + (nav.mode === 'pen' && colors.transparent() ? 'Transparent ink' : host.color.toUpperCase())
   }
   workspace.addEventListener('keydown', event => {
     if (host.disabled || event.defaultPrevented || event.isComposing || event.altKey ||
@@ -179,6 +214,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   })
 
   function cancel() {
+    layers.cancel()
+    overview.cancel()
     windows.cancel()
     figures.cancel()
     fills.cancel()
@@ -188,9 +225,14 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   let locked: boolean | undefined
   return {
     cancel,
+    refresh: overview.refresh,
+    cancelShapes() { figures.cancel(); fills.cancel() },
+    transparent: colors.transparent,
+    useColor: colors.useColor,
     brush: brushes.current,
     stabilization: brushes.stabilization,
     sync(drawing: Drawing) {
+      drawingState = drawing
       const disabled = host.disabled
       if (locked !== disabled) {
         locked = disabled
@@ -200,9 +242,12 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       }
       canvas.tabIndex = disabled ? -1 : 0
       canvas.setAttribute('aria-label', host.label)
-      canvas.setAttribute('aria-disabled', String(disabled || drawing.full))
-      notice.hidden = !disabled && !drawing.full
-      notice.textContent = disabled ? 'Drawing locked' : 'History full. Undo to continue.'
+      const stack = drawing.stack
+      layers.sync(stack.layers, stack.active, disabled, id => drawing.preview(id))
+      canvas.setAttribute('aria-disabled', String(disabled || drawing.full || !stack.writable))
+      notice.hidden = !disabled && !drawing.full && stack.writable
+      notice.textContent = disabled ? 'Drawing locked' : drawing.full ? 'History full. Undo to continue.'
+        : !stack.current.visible ? 'Layer hidden' : 'Layer locked'
       control('undo').disabled = disabled || !drawing.canUndo
       control('redo').disabled = disabled || !drawing.canRedo
       control('clear').disabled = disabled || !drawing.canClear

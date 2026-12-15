@@ -72,6 +72,13 @@ input[type=color]::-webkit-color-swatch { border:none }
 .readout, .swatches, .size-control, .imports, .properties div { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 9px }
 .readout { font-size:11px; white-space:pre; font-variant-numeric:tabular-nums }
 .readout input { width:67px }
+.readout .transparent-ink {
+  flex:none; min-height:16px; width:30px; border:1px solid #24262a;
+  background:repeating-conic-gradient(#fff 0 25%,#999ca3 25% 50%) 0 0/8px 8px;
+}
+.transparent-ink:hover { outline:1px solid white }
+.transparent-ink[aria-pressed=true] { box-shadow:0 0 0 2px var(--blue) }
+[data-id=layers] { display:none }
 .swatches { padding:0 9px 6px; gap:4px }
 .swatches button { flex:1; min-height:17px; border-color:#25262977 }
 .swatches button[aria-pressed=true] { box-shadow:0 0 0 1px #fff }
@@ -105,7 +112,9 @@ dialog button { float:right; font-size:20px; width:26px }
 dl { display:grid; grid-template-columns:1fr auto; gap:7px 15px }
 dd { text-align:right; margin:0; color:#bbd6ff }
 @container (max-width:719px) {
-  .workspace:not([data-panels=show]) :is(.dock,.floating) { display:none }
+  [data-id=layers] { display:block }
+  .workspace:not([data-panels=show]) :is(.dock.left,.floating),
+  .workspace:not([data-panels=right]) .dock.right { display:none }
   .dock { position:absolute; top:0; bottom:0; left:44px; z-index:4; box-shadow:4px 2px 14px #0004 }
   .dock.right { left:auto; right:0 }
   .bar { padding-inline:2px; flex-wrap:wrap; justify-content:center }

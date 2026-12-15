@@ -136,7 +136,10 @@ test('a wider tools pane wraps groups, supports reordering, floating and docking
   await expect(pane).toHaveAttribute('data-side', 'free')
   await drag(pane.locator('.pane-bar'), 1270, 200)
   await expect(pane).toHaveAttribute('data-side', 'right')
-  expect((await pane.boundingBox())!.x).toBeGreaterThan(1000)
+  const docked = (await pane.boundingBox())!
+  const stage = (await page.locator('.stage').boundingBox())!
+  expect(docked.x).toBeCloseTo(stage.x + stage.width, 0)
+  expect(docked.x + docked.width).toBeCloseTo((await page.locator('.dock.right').boundingBox())!.x, 0)
   await page.getByRole('button', { name: 'Reset panels' }).click()
   await expect(pane).toHaveAttribute('data-side', 'left')
   expect((await pane.boundingBox())!.width).toBe(initial.width)

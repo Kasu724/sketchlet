@@ -83,7 +83,7 @@ function place(element: HTMLElement, area: DOMRect, rect: DOMRect) {
     width: rect.width + 'px', height: rect.height + 'px' })
 }
 
-export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: number }[]) {
+export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: number; side?: Side }[]) {
   const left = root.querySelector<HTMLElement>('.dock.left')!
   const right = root.querySelector<HTMLElement>('.dock.right')!
   const preview = root.querySelector<HTMLElement>('.drop')!
@@ -259,12 +259,16 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
         const destination = dock(target.side)
         if (destination === source) return
         collapsePane(destination, false)
+        if (floating(source)) {
+          body(destination).prepend(...entries(source))
+          return
+        }
         const previous = entries(destination)
         const width = destination.style.getPropertyValue('--pane-width')
         body(destination).append(...entries(source))
         body(source).append(...previous)
         destination.style.setProperty('--pane-width', source.offsetWidth + 'px')
-        if (!floating(source)) source.style.setProperty('--pane-width', width)
+        source.style.setProperty('--pane-width', width)
       } else if ('rect' in target) {
         if (floating(source)) {
           source.style.setProperty('--x', target.rect.x + 'px')
@@ -499,9 +503,9 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
       collapsePane(pane, false)
       pane.style.removeProperty('--pane-width')
     }
-    for (const { tabs, weight } of initial) {
+    for (const { tabs, weight, side = 'left' } of initial) {
       for (const tab of tabs) tab.content.scrollTop = 0
-      body(left).append(make([...tabs], weight).frame)
+      body(dock(side)).append(make([...tabs], weight).frame)
     }
     clean()
   }

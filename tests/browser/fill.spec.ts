@@ -36,7 +36,7 @@ async function pixels(page: Page) {
 test('bucket respects line art and opacity after zoom, flip, save and undo', async ({ page }) => {
   const before = await doc(page)
   await host(page).getByRole('tab', { name: 'Tool Property' }).click()
-  await host(page).getByRole('slider', { name: 'Opacity' }).fill('50')
+  await host(page).getByRole('slider', { name: 'Opacity', exact: true }).fill('50')
   await button(page, 'Close gaps of 4 px').click()
   await button(page, 'Zoom in').click()
   await button(page, 'Flip horizontally').click()
