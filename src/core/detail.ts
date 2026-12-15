@@ -63,12 +63,16 @@ export function readDetail(value: unknown): BrushDetail | undefined {
 }
 
 export function cloneDetail(detail: BrushDetail): BrushDetail {
-  const { pressureCurve } = detail
-  return { ...detail, ...(pressureCurve && { pressureCurve: [...pressureCurve] }) }
+  const copy = { ...detail }
+  for (const [key, value] of Object.entries(detail)) {
+    if (Array.isArray(value)) Object.assign(copy, { [key]: [...value] })
+  }
+  return copy
 }
 
 export function usesMotion(detail: BrushDetail | undefined): boolean {
-  return !!(detail?.sizeTilt || detail?.sizeSpeed || detail?.opacityTilt || detail?.opacitySpeed || detail?.angleMode === 'pen')
+  return !!(detail?.sizeTilt || detail?.sizeSpeed || detail?.opacityTilt || detail?.opacitySpeed ||
+    detail?.densityTilt || detail?.densitySpeed || detail?.angleMode === 'pen')
 }
 
 export function writeLiveMotion(data: Float32Array, offset: number, motion?: BrushMotion): void {

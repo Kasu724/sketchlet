@@ -22,8 +22,14 @@ export interface BrushTip {
 export const detailDefaults = {
   minSize: 0, minPixel: false, screenSize: false, sizeRandom: 0, sizeTilt: 0, sizeSpeed: 0,
   pressureCurve: [0, 25, 50, 75, 100] as number[],
+  opacityPressureCurve: [0, 25, 50, 75, 100] as number[],
+  densityPressureCurve: [0, 25, 50, 75, 100] as number[],
+  // Tilt input runs from upright to horizontal.
+  sizeTiltCurve: [100, 75, 50, 25, 0] as number[],
+  opacityTiltCurve: [100, 75, 50, 25, 0] as number[],
+  densityTiltCurve: [100, 75, 50, 25, 0] as number[],
   opacityPressure: 0, opacityRandom: 0, opacityTilt: 0, opacitySpeed: 0,
-  densityPressure: 0, densityRandom: 0, densityGap: false,
+  densityPressure: 0, densityTilt: 0, densitySpeed: 0, densityRandom: 0, densityGap: false,
   blend: 'source-over' as 'source-over' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity' | 'lighter' | 'destination-out' | 'destination-over',
   mixing: 'off' as 'off' | 'blend' | 'running' | 'blur', paint: 65, paintDensity: 100, stretch: 20,
   hue: 0, saturation: 0, brightness: 0, perStroke: false,

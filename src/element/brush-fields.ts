@@ -1,7 +1,7 @@
 import { detailDefaults, type BrushDetail, type BrushPreset } from '../contract.js'
 
 type Basic = 'size' | 'pressure' | 'opacity' | 'hardness' | 'angle' | 'spacing' | 'flow' | 'roundness' | 'stabilization'
-export type Key = Basic | Exclude<keyof BrushDetail, 'pressureCurve'>
+export type Key = Basic | Exclude<keyof BrushDetail, `${string}Curve`>
 export interface Field {
   key: Key
   title: string
