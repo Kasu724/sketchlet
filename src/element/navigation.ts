@@ -1,5 +1,8 @@
 import type { SketchletCanvas, Tool } from '../contract.js'
 import type { Coordinates } from '../core/input.js'
+import { scrollbar } from './scrollbars.js'
+
+type Anchor = { clientX: number; clientY: number }
 
 export type Mode = Tool | 'fill' | 'figure' | 'hand' | 'picker' | 'zoom' | 'rotate'
 export type Action = 'in' | 'out' | 'resetZoom' | 'resetRotation' | 'reset' | 'left' | 'right' | 'mirror' | 'vertical'
@@ -18,6 +21,9 @@ export class Navigation {
   update = () => {}
   swap = () => {}
   #space = false
+  #pointer?: Anchor
+  #observer?: ResizeObserver
+  #bars!: Record<'x' | 'y', ReturnType<typeof scrollbar>>
   #drag?: { id: number; x: number; y: number; angle: number; zoom: number; mode: 'rotate' | 'hand' | 'zoom' }
 
   constructor(
@@ -35,7 +41,7 @@ export class Navigation {
       const drag = this.#drag
       if (!drag || drag.id !== event.pointerId) return
       if (drag.mode === 'zoom') {
-        this.#zoom(drag.zoom * 2 ** ((event.clientX - drag.x) / 160))
+        this.#zoom(drag.zoom * 2 ** ((event.clientX - drag.x) / 160), { clientX: drag.x, clientY: drag.y })
       } else if (drag.mode === 'rotate') {
         this.angle = Math.round(drag.angle + (event.clientX - drag.x) / 2) % 360
       } else {
@@ -55,12 +61,66 @@ export class Navigation {
     // Navigation can start on either surface. Only the sheet receives drawing input.
     // Give touch hit testing a target here so nearby resize handles don't steal taps.
     viewport.tabIndex = -1
+    const frame = viewport.parentElement!
+    const bind = (axis: 'x' | 'y') => scrollbar(frame, axis, offset => {
+      if (this.host.disabled || this.#drag) return
+      this.finish()
+      this[axis] = offset
+      this.#apply()
+    })
+    this.#bars = { y: bind('y'), x: bind('x') }
+    const track = (event: PointerEvent) => {
+      if (!event.isPrimary) return
+      this.#pointer = event.pointerType === 'touch' ? undefined : { clientX: event.clientX, clientY: event.clientY }
+    }
+    viewport.addEventListener('pointermove', track)
+    viewport.addEventListener('pointerenter', track)
+    viewport.addEventListener('pointerleave', () => { this.#pointer = undefined })
+    viewport.addEventListener('wheel', event => this.#wheel(event), { passive: false })
     viewport.addEventListener('pointerdown', event => this.#down(event), true)
+  }
+
+  connect() {
+    const Observer = this.canvas.ownerDocument.defaultView?.ResizeObserver
+    if (Observer) {
+      this.#observer = new Observer(() => this.#apply())
+      this.#observer.observe(this.canvas.parentElement!)
+    }
+    this.#apply()
+  }
+
+  disconnect() {
+    this.#observer?.disconnect()
+    this.cancel()
+  }
+
+  #wheel(event: WheelEvent) {
+    if (this.host.disabled || this.#drag || event.defaultPrevented || event.buttons ||
+        (!event.deltaX && !event.deltaY)) return
+    const zooming = event.ctrlKey || event.metaKey
+    // Leave ordinary page scrolling alone until this drawing surface has focus.
+    if (!zooming && !this.canvas.matches(':focus')) return
+    event.preventDefault()
+    this.finish()
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.canvas.parentElement!.clientHeight : 1
+    if (zooming) {
+      this.#zoom(this.zoom * 1.25 ** (-event.deltaY * unit / 100), event)
+    } else if (event.shiftKey) {
+      this.x -= (event.deltaX || event.deltaY) * unit
+    } else {
+      this.x -= event.deltaX * unit
+      this.y -= event.deltaY * unit
+    }
+    this.#apply()
+    if (zooming) this.resize()
   }
 
   get mode(): Mode { return this.#space ? 'hand' : this.auxiliary ?? this.host.tool }
 
   cancel() {
+    this.#pointer = undefined
+    this.#bars.x.cancel()
+    this.#bars.y.cancel()
     this.#space = false
     this.#endDrag()
   }
@@ -99,18 +159,21 @@ export class Navigation {
     this.update()
   }
 
-  #zoom(value: number) {
+  #zoom(value: number, anchor?: Anchor) {
     const zoom = Math.min(8, Math.max(.125, value))
-    this.x *= zoom / this.zoom
-    this.y *= zoom / this.zoom
+    const rect = this.canvas.parentElement!.getBoundingClientRect()
+    const x = anchor ? anchor.clientX - rect.left - rect.width / 2 : 0
+    const y = anchor ? anchor.clientY - rect.top - rect.height / 2 : 0
+    this.x = x + (this.x - x) * zoom / this.zoom
+    this.y = y + (this.y - y) * zoom / this.zoom
     this.zoom = zoom
   }
 
-  act(action: Action) {
+  act(action: Action, anchor?: Anchor) {
     this.finish()
     switch (action) {
       case 'in':
-      case 'out': this.#zoom(this.zoom * (action === 'in' ? 1.25 : .8)); break
+      case 'out': this.#zoom(this.zoom * (action === 'in' ? 1.25 : .8), anchor); break
       case 'resetZoom': this.#zoom(1); break
       case 'resetRotation': this.angle = 0; break
       case 'reset':
@@ -128,12 +191,20 @@ export class Navigation {
   }
 
   #apply() {
-    // Leave the sheet center reachable, including when zoomed far out.
     const parent = this.canvas.parentElement!
-    const maxX = parent.clientWidth / 2 + Math.max(0, (this.canvas.clientWidth * this.zoom - parent.clientWidth) / 2) - 12
-    const maxY = parent.clientHeight / 2 + Math.max(0, (this.canvas.clientHeight * this.zoom - parent.clientHeight) / 2) - 12
+    const width = parent.clientWidth, height = parent.clientHeight
+    if (!width || !height) return
+    const cos = Math.abs(Math.cos(this.angle * Math.PI / 180))
+    const sin = Math.abs(Math.sin(this.angle * Math.PI / 180))
+    const w = this.canvas.clientWidth * this.zoom, h = this.canvas.clientHeight * this.zoom
+    // At either end CSP leaves a quarter viewport between the near edge
+    // of the rotated paper's bounding box and the edge of the viewport.
+    const maxX = (w * cos + h * sin) / 2 + width / 4
+    const maxY = (w * sin + h * cos) / 2 + height / 4
     this.x = Math.max(-maxX, Math.min(maxX, this.x))
     this.y = Math.max(-maxY, Math.min(maxY, this.y))
+    this.#bars.x.sync(this.x, maxX, width)
+    this.#bars.y.sync(this.y, maxY, height)
     this.canvas.style.transform = 'translate(' + this.x + 'px,' + this.y + 'px) rotate(' + this.angle +
       'deg) scale(' + (this.mirror ? -this.zoom : this.zoom) + ',' + (this.vertical ? -this.zoom : this.zoom) + ')'
     this.cursor()
@@ -192,7 +263,7 @@ export class Navigation {
       if (!event.altKey) this.select('pen')
     } else if (navigating) {
       this.#drag = { id: event.pointerId, mode, angle: this.angle, zoom: this.zoom,
-        x: event.clientX - (mode === 'hand' ? this.x : 0), y: event.clientY - this.y }
+        x: event.clientX - (mode === 'hand' ? this.x : 0), y: event.clientY - (mode === 'hand' ? this.y : 0) }
       try { this.canvas.setPointerCapture(event.pointerId) } catch { this.#endDrag() }
       this.cursor()
     }
@@ -203,8 +274,8 @@ export class Navigation {
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
     if (command) {
-      if (key === '=' || key === '+') this.act('in')
-      else if (key === '-' || key === '_') this.act('out')
+      if (key === '=' || key === '+') this.act('in', this.#pointer)
+      else if (key === '-' || key === '_') this.act('out', this.#pointer)
       else if (key === '0') this.act('reset')
       else return
     } else if (key === ' ') this.#temporary(true)

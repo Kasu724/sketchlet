@@ -51,11 +51,12 @@ export function createElementClass(): CustomElementConstructor {
 
     connectedCallback() {
       this.#sync()
+      this.#navigation.connect()
       this.#input.connect()
     }
 
     disconnectedCallback() {
-      this.#navigation.cancel()
+      this.#navigation.disconnect()
       this.#studio.cancel()
       this.#input.disconnect()
     }

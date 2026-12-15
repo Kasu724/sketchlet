@@ -9,6 +9,7 @@ import { brushPanels, presetStyles } from './brushes.js'
 import { enhanceSliders } from './sliders.js'
 import { panels, panelStyles } from './panels.js'
 import { studioStyles } from './studio-styles.js'
+import { scrollStyles } from './scrollbars.js'
 
 const paths = {
   pen: 'M15 3l6 6-4 4-3 6-11 2 2-11 6-3zM3 21l7-7m-1-1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0M11 7l6 6',
@@ -36,7 +37,7 @@ function button(key: keyof typeof paths, text: string, shortcut = '') {
 }
 
 export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanvasElement, nav: Navigation, commit: CommitFigure, area: FillActions) {
-  root.innerHTML = `<style>${studioStyles}${panelStyles}${railStyles}${presetStyles}${figureStyles}${fillStyles}</style>
+  root.innerHTML = `<style>${studioStyles}${scrollStyles}${panelStyles}${railStyles}${presetStyles}${figureStyles}${fillStyles}</style>
   <div class="studio">
     <div class="workspace">
       <aside class="dock left"></aside>
@@ -58,7 +59,9 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
           <span class="space"></span><button data-id="layout">Reset panels</button>
           <button data-id="help" aria-label="Shortcuts" title="Shortcuts">?</button>
         </div>
-        <div class="viewport"><span class="notice" hidden></span></div>
+        <div class="view-frame">
+          <div class="viewport" id="drawing-view"><span class="notice" hidden></span></div>
+        </div>
         <footer><span class="active"></span><span>1200 × 900 px</span></footer>
       </div>
       <aside class="dock right"></aside>
@@ -71,7 +74,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <dt>Pan · Zoom · Rotate</dt><dd>H · Z · R</dd>
       <dt>Temporary pan</dt><dd>Hold Space</dd>
       <dt>Sample color</dt><dd>Alt + click</dd>
-      <dt>Zoom in / out</dt><dd>Ctrl + / −</dd>
+      <dt>Scroll vertically / horizontally</dt><dd>Wheel / Shift + wheel</dd>
+      <dt>Zoom at pointer</dt><dd>Ctrl + / − or Ctrl + wheel</dd>
       <dt>Reset view</dt><dd>Ctrl 0</dd>
       <dt>Rotate 15°</dt><dd>, / .</dd>
       <dt>Flip horizontal / vertical</dt><dd>M / Shift M</dd>
