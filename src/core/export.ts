@@ -1,8 +1,10 @@
 import { surface } from '../contract.js'
 import type { ExportOptions } from '../contract.js'
 import { hexColor, isRecord } from './model.js'
-import type { PackedOperation, PackedStroke } from './model.js'
-import { Renderer, resizeCanvas } from './render.js'
+import type { LayerStack } from './layers.js'
+import { Compositor } from './compositor.js'
+import type { PackedStroke } from './model.js'
+import { resizeCanvas } from './render.js'
 
 const maxPixels = 4_000_000
 
@@ -40,14 +42,14 @@ function hasVisibleInk(context: CanvasRenderingContext2D, width: number, height:
 }
 
 export function renderPng(
-  owner: Document, operations: readonly PackedOperation[], active: PackedStroke | undefined, options: PngOptions,
+  owner: Document, stack: LayerStack, active: PackedStroke | undefined, options: PngOptions,
 ): Promise<Blob>
 export function renderPng(
-  owner: Document, operations: readonly PackedOperation[], active: PackedStroke | undefined, options: PngOptions,
+  owner: Document, stack: LayerStack, active: PackedStroke | undefined, options: PngOptions,
   skipEmpty: boolean,
 ): Promise<Blob | null>
 export async function renderPng(
-  owner: Document, operations: readonly PackedOperation[], active: PackedStroke | undefined,
+  owner: Document, stack: LayerStack, active: PackedStroke | undefined,
   { width, height, background }: PngOptions, skipEmpty = false,
 ): Promise<Blob | null> {
   const canvas = owner.createElement('canvas')
@@ -55,8 +57,8 @@ export async function renderPng(
     resizeCanvas(canvas, width, height)
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Sketchlet could not create a 2D context for PNG export')
-    const renderer = new Renderer(context)
-    renderer.replay(operations, active)
+    const renderer = new Compositor(context)
+    try { renderer.replay(stack, active) } finally { renderer.release() }
     if (skipEmpty && !hasVisibleInk(context, width, height)) return null
     if (background) {
       context.globalCompositeOperation = 'destination-over'

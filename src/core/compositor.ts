@@ -1,0 +1,118 @@
+import type { LayerStack } from './layers.js'
+import type { PackedStroke } from './model.js'
+import { Renderer, resizeCanvas } from './render.js'
+
+function plane(target: HTMLCanvasElement) {
+  const canvas = target.ownerDocument.createElement('canvas')
+  resizeCanvas(canvas, target.width, target.height)
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Could not create a layer surface')
+  return context
+}
+
+function blit(target: CanvasRenderingContext2D, source: HTMLCanvasElement, opacity: number) {
+  if (!opacity || !source.width || !source.height) return
+  target.globalAlpha = opacity / 100
+  target.drawImage(source, 0, 0)
+  target.globalAlpha = 1
+}
+
+// Keep only the selected layer and flattened neighbors at display resolution.
+// The live brush always samples and erases its own isolated surface.
+export class Compositor {
+  readonly direct: Renderer
+  #planes?: {
+    below: CanvasRenderingContext2D
+    active: CanvasRenderingContext2D
+    above: CanvasRenderingContext2D
+    renderer: Renderer
+  }
+  #previews = new Map<number, string>()
+  #selected = 1
+  #opacity = 100
+
+  constructor(private readonly target: CanvasRenderingContext2D, private readonly thumbnails = false) {
+    this.direct = new Renderer(target)
+  }
+
+  get brush() { return this.#planes?.renderer ?? this.direct }
+
+  preview(id: number) {
+    return this.#previews.get(id) ?? ''
+  }
+
+  #capture(id: number, source: HTMLCanvasElement) {
+    if (!this.thumbnails || !source.width || !source.height) return
+    const thumbnail = source.ownerDocument.createElement('canvas')
+    thumbnail.width = 80
+    thumbnail.height = 60
+    const context = thumbnail.getContext('2d')
+    if (!context) return
+    context.drawImage(source, 0, 0, 80, 60)
+    this.#previews.set(id, thumbnail.toDataURL())
+    resizeCanvas(thumbnail, 0, 0)
+  }
+
+  present(commit = false) {
+    const planes = this.#planes
+    const target = this.target
+    if (planes) {
+      target.save()
+      target.setTransform(1, 0, 0, 1, 0, 0)
+      target.globalCompositeOperation = 'source-over'
+      target.clearRect(0, 0, target.canvas.width, target.canvas.height)
+      blit(target, planes.below.canvas, 100)
+      blit(target, planes.active.canvas, this.#opacity)
+      blit(target, planes.above.canvas, 100)
+      target.restore()
+    }
+    if (commit) this.#capture(this.#selected, planes?.active.canvas ?? target.canvas)
+  }
+
+  release() {
+    if (this.#planes) {
+      this.#planes.renderer.finish()
+      const { below, active, above } = this.#planes
+      for (const context of [below, active, above]) resizeCanvas(context.canvas, 0, 0)
+      this.#planes = undefined
+    }
+  }
+
+  replay(stack: LayerStack, active?: PackedStroke, resized = false, live = false) {
+    this.#previews.clear()
+    this.#selected = stack.active
+    if (!stack.edited) {
+      this.release()
+      this.direct.replay(stack.marks.get(1)!, active, resized, live)
+      if (stack.hasInk) this.#capture(1, this.target.canvas)
+      return
+    }
+
+    const canvas = this.target.canvas
+    if (resized) this.release()
+    if (!this.#planes) {
+      this.direct.finish()
+      const active = plane(canvas)
+      this.#planes = { below: plane(canvas), above: plane(canvas), active, renderer: new Renderer(active) }
+    }
+    const planes = this.#planes
+    this.#opacity = stack.current.visible ? stack.current.opacity : 0
+    let destination = planes.below
+    for (const ctx of [planes.below, planes.above]) ctx.clearRect(0, 0, canvas.width, canvas.height)
+    // Reuse the active surface for all siblings before replaying the selected layer.
+    const renderer = planes.renderer
+    for (const layer of stack.layers) {
+      if (layer.id === stack.active) {
+        destination = planes.above
+        continue
+      }
+      const marks = stack.marks.get(layer.id)!
+      if (!marks.length || (!this.thumbnails && !layer.visible)) continue
+      renderer.replay(marks)
+      this.#capture(layer.id, planes.active.canvas)
+      if (layer.visible) blit(destination, planes.active.canvas, layer.opacity)
+    }
+    renderer.replay(stack.marks.get(stack.active)!, active, false, live)
+    this.present(stack.hasInk)
+  }
+}

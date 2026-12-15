@@ -233,7 +233,7 @@ export class AdvancedStroke {
     this.#tipRandom = randomGenerator(seed ^ 0x165667b1)
     this.#color = rgb(stroke.color)
     if (this.#varyColor && detail.perStroke) this.#color = jitter(this.#color, detail, this.#colorRandom)
-    this.#mode = stroke.tool === 'eraser' ? 'destination-out' : detail.blend
+    this.#mode = stroke.alphaLock ? 'source-atop' : stroke.tool === 'eraser' ? 'destination-out' : detail.blend
 
     const pattern = grain(owner, detail, settings.textureTip)
     if (detail.textureEach) this.#dabGrain = pattern

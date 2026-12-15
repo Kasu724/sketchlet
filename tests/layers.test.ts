@@ -1,0 +1,75 @@
+import { expect, test } from 'vitest'
+import { surface, type SketchDocument } from '../src/contract.js'
+import { Drawing } from '../src/core/drawing.js'
+import { maxLayers } from '../src/core/layers.js'
+
+const create = () => new Drawing({ getContext: () => null } as unknown as HTMLCanvasElement)
+const pen = { tool: 'pen', color: '#111111', size: 8 } as const
+
+test('layer history round-trips marks, deletion, visibility and the selected layer', () => {
+  const d = create()
+  const paint = () => d.begin(pen, [.5, .5, .5]) && d.finish()
+  expect(paint()).toBe(true)
+  const initial = d.getDocument()
+  expect(d.editLayer({ id: 1, action: 'add' })).toBe(true)
+  expect(paint()).toBe(true)
+  d.editLayer({ id: 2, action: 'set', key: 'opacity', value: 45 })
+  d.editLayer({ id: 2, action: 'down' })
+  d.editLayer({ id: 2, action: 'set', key: 'visible', value: false })
+  expect(paint()).toBe(false)
+  expect(d.editLayer({ id: 1, action: 'select' })).toBe(true)
+  const doc = d.getDocument()
+  expect(doc).toMatchObject({ version: 6, activeLayer: 1 })
+  expect(doc.operations[2]).toMatchObject({ layer: 2 })
+  d.loadDocument(JSON.parse(JSON.stringify(doc)))
+  expect(d.getDocument()).toEqual(doc)
+  expect(d.stack.layers.map(l => l.id)).toEqual([2, 1])
+  expect(d.clear()).toBe(true)
+  expect(d.empty).toBe(true)
+  expect(d.stack.marks.get(2)).toHaveLength(1)
+  expect(d.editLayer({ id: 2, action: 'remove' })).toBe(true)
+  expect(d.stack.marks.has(2)).toBe(false)
+  d.undo()
+  expect(d.stack.marks.get(2)).toHaveLength(1)
+  d.redo()
+  expect(d.stack.marks.has(2)).toBe(false)
+  while (d.getDocument().operations.length > 1) d.undo()
+  expect(d.getDocument()).toEqual(initial)
+  expect(d.editLayer({ id: 1, action: 'remove' })).toBe(false)
+})
+
+test('alpha lock protects transparency across edits and full lock prevents painting', () => {
+  const d = create()
+  const draw = () => d.begin(pen, [.5, .5, .5]) && d.finish()
+  draw()
+  d.editLayer({ id: 1, action: 'set', key: 'alphaLock', value: true })
+  expect(d.begin({ ...pen, tool: 'eraser' }, [0, 0, 0])).toBe(false)
+  expect(d.clear()).toBe(false)
+  expect(draw()).toBe(true)
+  d.editLayer({ id: 1, action: 'set', key: 'alphaLock', value: false })
+  d.editLayer({ id: 1, action: 'set', key: 'locked', value: true })
+  d.loadDocument(d.getDocument())
+  expect(d.stack.marks.get(1)?.map(m => !!m.alphaLock)).toEqual([false, true])
+  expect(draw()).toBe(false)
+  expect(d.figure([[0, 0, 0], [1, 1, 0]], pen.color, 4, 100, false)).toBe(false)
+  expect(d.clear()).toBe(false)
+  expect(d.editLayer({ id: 1, action: 'remove' })).toBe(false)
+})
+
+test('invalid layer histories fail atomically and live layers are bounded', () => {
+  const d = create()
+  const add = { type: 'layer', id: 1, action: 'add' } as const
+  const base: SketchDocument = { version: 6, ...surface, activeLayer: 2, operations: [add] }
+  d.loadDocument(base)
+  for (const bad of [
+    { version: 5 }, { activeLayer: 3 }, { operations: [] },
+    { operations: [add, { type: 'clear', layer: 77 }] },
+    { operations: [add, { ...add, action: 'set', key: 'opacity', value: -1 }] },
+    { operations: [add, { ...add, action: 'set', key: 'name', value: ' ' }] },
+    { operations: [add, { ...add, action: 'set', key: 'locked', value: true }, { type: 'clear' }] },
+    { operations: Array(maxLayers).fill(add) },
+  ]) {
+    expect(() => d.loadDocument({ ...base, ...bad })).toThrow()
+    expect(d.getDocument()).toEqual(base)
+  }
+})

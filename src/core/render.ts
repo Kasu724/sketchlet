@@ -254,7 +254,7 @@ export class Renderer {
     this.#studio?.layer?.restore()
     this.#studio = undefined
     const { context } = this
-    const mode = stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
+    const mode = stroke.alphaLock ? 'source-atop' : stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
     context.globalCompositeOperation = mode
     context.fillStyle = stroke.color
     const { brush } = stroke
@@ -334,7 +334,7 @@ export class Renderer {
       context.drawImage(studio.baseline.canvas, ...region, ...region)
     }
     context.globalAlpha = studio.opacity
-    context.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
+    context.globalCompositeOperation = stroke.alphaLock ? 'source-atop' : stroke.tool === 'eraser' ? 'destination-out' : 'source-over'
     context.drawImage(studio.layer.canvas, ...region, ...region)
     context.restore()
     project(context)
@@ -365,7 +365,7 @@ export class Renderer {
     else paintSample(this.context, stroke, offset)
   }
 
-  area({ color, opacity, runs }: PackedFill): void {
+  area({ color, opacity, runs, alphaLock }: PackedFill): void {
     // Assemble coverage before scaling so adjacent rows never leave seams.
     const layer = this.#newContext()
     if (!layer) throw new Error('Could not create a fill surface')
@@ -381,7 +381,7 @@ export class Renderer {
     }
     const { context } = this
     context.save()
-    context.globalCompositeOperation = 'source-over'
+    context.globalCompositeOperation = alphaLock ? 'source-atop' : 'source-over'
     context.globalAlpha = opacity / 100
     context.drawImage(layer.canvas, 0, top)
     context.restore()
@@ -397,7 +397,7 @@ export class Renderer {
     if (stroke.fill) {
       const { context } = this
       context.save()
-      context.globalCompositeOperation = 'source-over'
+      context.globalCompositeOperation = stroke.alphaLock ? 'source-atop' : 'source-over'
       context.globalAlpha = stroke.brush!.opacity / 100
       context.fillStyle = stroke.color
       context.beginPath()

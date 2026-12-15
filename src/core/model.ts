@@ -1,6 +1,8 @@
 import { detailDefaults, maxOperations, maxSamples, sizes, surface } from '../contract.js'
 import type { AreaFill, BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
 import { cloneDetail, inRange, readDetail, readMotion } from './detail.js'
+import { LayerStack, readLayer } from './layers.js'
+import type { LayerChange } from '../contract.js'
 
 const maxTipBytes = 4 * 1024 * 1024
 const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -72,6 +74,8 @@ export interface Brush {
 }
 
 export interface PackedStroke extends Brush {
+  layer?: number
+  alphaLock?: true
   fill?: true
   type: 'stroke'
   samples: Float32Array
@@ -81,8 +85,9 @@ export interface PackedStroke extends Brush {
   pressureSensitive: boolean
 }
 
-export type PackedFill = Omit<AreaFill, 'runs'> & { runs: Uint32Array }
-export type PackedOperation = PackedStroke | PackedFill | { type: 'clear' }
+export type PackedFill = Omit<AreaFill, 'runs'> & { runs: Uint32Array; alphaLock?: true }
+export type Paint = PackedStroke | PackedFill
+export type PackedOperation = Paint | { type: 'clear'; layer?: number } | LayerChange
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -263,6 +268,7 @@ function readArea(entry: Record<string, unknown>, remaining: number): PackedFill
 }
 
 export function readDocument(value: unknown): {
+  stack: LayerStack
   operations: PackedOperation[]
   sampleCount: number
   penCount: number
@@ -272,13 +278,13 @@ export function readDocument(value: unknown): {
   advancedCount: number
   tips: TipBudget
 } {
-  if (!isRecord(value) || !inRange(value.version, 1, 5) || !Number.isInteger(value.version)
+  if (!isRecord(value) || !inRange(value.version, 1, 6) || !Number.isInteger(value.version)
     || value.width !== surface.width || value.height !== surface.height) {
     throw new TypeError('Invalid Sketchlet document version or dimensions')
   }
   const table: BrushTip[] = []
   if (value.tips !== undefined) {
-    const tipLimit = value.version === 5 ? maxOperations * (tipFields.length + maxExtraTips) : maxOperations
+    const tipLimit = value.version >= 5 ? maxOperations * (tipFields.length + maxExtraTips) : maxOperations
     if (value.version === 1 || !Array.isArray(value.tips) || value.tips.length > tipLimit) {
       throw new TypeError('Invalid Sketchlet brush tip table')
     }
@@ -299,6 +305,7 @@ export function readDocument(value: unknown): {
   }
 
   const operations: PackedOperation[] = []
+  const stack = new LayerStack()
   let sampleCount = 0
   let penCount = 0
   let brushCount = 0
@@ -310,6 +317,10 @@ export function readDocument(value: unknown): {
     const entry: unknown = source[index]
     if (!isRecord(entry)) throw new TypeError('Invalid Sketchlet operation')
     switch (entry.type) {
+      case 'layer':
+        if (value.version !== 6) throw new TypeError('Layers require Sketchlet version 6')
+        operations.push(readLayer(entry))
+        break
       case 'stroke': {
         if (value.version === 1 && entry.brush !== undefined) {
           throw new TypeError('Studio brushes require a Sketchlet version 2 document')
@@ -348,13 +359,24 @@ export function readDocument(value: unknown): {
       default:
         throw new TypeError('Invalid Sketchlet operation')
     }
+    const operation = operations[index]
+    if (entry.layer !== undefined) {
+      if (operation.type === 'layer' || value.version !== 6 || typeof entry.layer !== 'number') throw new TypeError('Invalid Sketchlet layer reference')
+      operation.layer = entry.layer
+    }
+    if (!stack.apply(operation)) throw new TypeError('Invalid Sketchlet layer history')
   }
 
   if (value.version === 2 && brushCount === 0) throw new TypeError('Sketchlet version 2 requires a studio brush stroke')
   if (value.version === 3 && !fillCount) throw new TypeError('Sketchlet version 3 requires a filled path')
   if (value.version === 4 && !areaCount) throw new TypeError('Sketchlet version 4 requires an area fill')
   if (value.version === 5 && !advancedCount) throw new TypeError('Sketchlet version 5 requires an advanced brush stroke')
-  return { operations, sampleCount, penCount, brushCount, fillCount, areaCount, advancedCount, tips }
+  if (value.version === 6) {
+    if (!stack.edited || typeof value.activeLayer !== 'number' || !stack.marks.has(value.activeLayer)) throw new TypeError('Invalid active Sketchlet layer')
+    stack.active = value.activeLayer
+    penCount = Number(!stack.empty)
+  }
+  return { operations, sampleCount, penCount, brushCount, fillCount, areaCount, advancedCount, tips, stack }
 }
 
 export class TipTable {
@@ -372,16 +394,16 @@ export class TipTable {
 }
 
 export function snapshot(operation: PackedOperation, table: TipTable): Operation {
-  if (operation.type === 'clear') return { type: 'clear' }
-
-  if (operation.type === 'fill') return { ...operation, runs: Array.from(operation.runs) }
+  if (operation.type === 'clear' || operation.type === 'layer') return { ...operation }
+  const layer = operation.layer ? { layer: operation.layer } : {}
+  if (operation.type === 'fill') return { type: 'fill', ...layer, color: operation.color, opacity: operation.opacity, runs: Array.from(operation.runs) }
   const { tool, size, color, brush, samples, used, motion } = operation
   const points: Sample[] = []
   for (let offset = 0; offset < used; offset += 3) {
     points.push([samples[offset], samples[offset + 1], samples[offset + 2]])
   }
   const stroke = {
-    type: 'stroke' as const, tool, size, color, samples: points,
+    type: 'stroke' as const, ...layer, tool, size, color, samples: points,
     ...(operation.fill && { fill: true as const }),
     ...(motion && { motion: Array.from(motion.subarray(0, used)) }),
   }

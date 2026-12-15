@@ -83,6 +83,7 @@ export interface BrushPreset extends BrushSettings {
   size: number
 }
 export interface Stroke {
+  layer?: number
   /** Solid, closed pen path (version 3). */
   fill?: true
   /** A tip index references the document’s shared alpha masks. */
@@ -96,15 +97,23 @@ export interface Stroke {
   samples: Sample[]
 }
 export interface AreaFill {
+  layer?: number
   type: 'fill'
   color: string
   opacity: number
   /** Ordered [pixel index, horizontal length, coverage] triples at 1200 × 900. */
   runs: number[]
 }
-export type Operation = Stroke | AreaFill | { type: 'clear' }
+export type LayerChange = { type: 'layer'; id: number } & (
+  { action: 'add' | 'remove' | 'up' | 'down' } |
+  { action: 'set'; key: 'visible' | 'locked' | 'alphaLock'; value: boolean } |
+  { action: 'set'; key: 'name'; value: string } |
+  { action: 'set'; key: 'opacity'; value: number }
+)
+export type Operation = Stroke | AreaFill | { type: 'clear'; layer?: number } | LayerChange
 export interface SketchDocument {
-  version: 1 | 2 | 3 | 4 | 5
+  version: 1 | 2 | 3 | 4 | 5 | 6
+  activeLayer?: number
   width: 1200
   height: 900
   operations: Operation[]
@@ -116,9 +125,9 @@ export interface ExportOptions {
   background?: 'transparent' | string
 }
 export interface ChangeDetail {
-  version: 1 | 2 | 3 | 4 | 5
+  version: SketchDocument['version']
   empty: boolean
-  reason: 'stroke' | 'clear' | 'undo' | 'redo' | 'load'
+  reason: 'stroke' | 'clear' | 'undo' | 'redo' | 'load' | 'layer'
 }
 export interface SketchletCanvas extends HTMLElement {
   label: string
