@@ -56,6 +56,23 @@ test('alpha lock protects transparency across edits and full lock prevents paint
   expect(d.editLayer({ id: 1, action: 'remove' })).toBe(false)
 })
 
+test('a multi-row move is atomic, ignores unchanged positions and preserves paint', () => {
+  const d = create()
+  d.begin(pen, [.25, .25, .5])
+  d.finish()
+  for (let id = 1; id < 5; id++) d.editLayer({ id, action: 'add' })
+  const order = () => d.stack.layers.map(layer => layer.id)
+  expect(d.editLayer({ id: 1, action: 'move', to: 3 })).toBe(true)
+  expect(order()).toEqual([2, 3, 4, 1, 5])
+  expect(d.editLayer({ id: 1, action: 'move', to: 3 })).toBe(false)
+  d.loadDocument(d.getDocument())
+  expect(d.stack.marks.get(1)).toHaveLength(1)
+  d.undo()
+  expect(order()).toEqual([1, 2, 3, 4, 5])
+  d.redo()
+  expect(order()).toEqual([2, 3, 4, 1, 5])
+})
+
 test('invalid layer histories fail atomically and live layers are bounded', () => {
   const d = create()
   const add = { type: 'layer', id: 1, action: 'add' } as const
@@ -64,6 +81,7 @@ test('invalid layer histories fail atomically and live layers are bounded', () =
   for (const bad of [
     { version: 5 }, { activeLayer: 3 }, { operations: [] },
     { operations: [add, { type: 'clear', layer: 77 }] },
+    ...[-1, .5, 2, '1'].map(to => ({ operations: [add, { ...add, action: 'move', to }] })),
     { operations: [add, { ...add, action: 'set', key: 'opacity', value: -1 }] },
     { operations: [add, { ...add, action: 'set', key: 'name', value: ' ' }] },
     { operations: [add, { ...add, action: 'set', key: 'locked', value: true }, { type: 'clear' }] },

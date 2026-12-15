@@ -18,9 +18,10 @@ function blank(id: number): Layer {
   return { id, name: 'Layer ' + id, visible: true, locked: false, alphaLock: false, opacity: 100 }
 }
 
-export function readLayer({ id, action, key, value }: Record<string, unknown>): LayerChange {
+export function readLayer({ id, action, key, value, to }: Record<string, unknown>): LayerChange {
   if (typeof id === 'number' && Number.isSafeInteger(id)) {
     if (action === 'add' || action === 'remove' || action === 'up' || action === 'down') return { type: 'layer', id, action }
+    if (action === 'move' && typeof to === 'number' && Number.isInteger(to)) return { type: 'layer', id, action, to }
     if (action === 'set') {
       if (key === 'name' && typeof value === 'string' && value.trim() && value.length <= 64) return { type: 'layer', id, action, key, value }
       if (key === 'opacity' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100) return { type: 'layer', id, action, key, value }
@@ -82,9 +83,10 @@ export class LayerStack {
         next = this.layers[Math.max(0, index - 1)].id
         break
       case 'up':
+      case 'move':
       case 'down': {
-        const to = index + (op.action === 'up' ? 1 : -1)
-        if (!this.layers[to]) return false
+        const to = op.action === 'move' ? op.to : index + (op.action === 'up' ? 1 : -1)
+        if (to === index || !this.layers[to]) return false
         this.layers.splice(index, 1)
         this.layers.splice(to, 0, layer)
         break

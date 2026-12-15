@@ -106,6 +106,8 @@ export interface AreaFill {
 }
 export type LayerChange = { type: 'layer'; id: number } & (
   { action: 'add' | 'remove' | 'up' | 'down' } |
+  /** Final zero-based position counting from the bottom. */
+  { action: 'move'; to: number } |
   { action: 'set'; key: 'visible' | 'locked' | 'alphaLock'; value: boolean } |
   { action: 'set'; key: 'name'; value: string } |
   { action: 'set'; key: 'opacity'; value: number }
