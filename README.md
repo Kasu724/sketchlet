@@ -130,6 +130,25 @@ Select **Line and shape** on the vertical toolbar or press **U** with the canvas
 
 Changing tools, disabling drawing or disconnecting the widget discards unfinished figures. PNG exports and document snapshots contain completed figures only.
 
+### Selections and Move
+
+Choose **Selection area** (S) and pick a shape in **Sub Tool**. In **Tool Property**, choose Replace, Add, Subtract or Intersect and toggle anti-aliasing. A selection stays active when you switch tools or layers. It limits painting, erasing, shapes and fills. Press **Ctrl+D** to deselect, or click outside the outline with a selection tool in Replace mode.
+
+| Subtool | Gesture in Sketchlet | Clip Studio Paint settings reference |
+| --- | --- | --- |
+| Lasso | Drag a freehand loop. Releasing closes the gap to the first point. | [Lasso input and snapping](https://help.clip-studio.com/en-us/manual_en/810_subtools/L.htm) |
+| Rectangle | Drag from corner to corner. Hold Shift for a square. | [Figure settings](https://help.clip-studio.com/en-us/manual_en/810_subtools/F.htm) |
+| Ellipse | Drag across the enclosing rectangle. Hold Shift for a circle. | [Shape operation and selection modes](https://help.clip-studio.com/en-us/manual_en/810_subtools/S.htm) |
+| Polyline | Click corners. Double-click or return to the first corner to close. Delete backs up one point and Escape cancels the draft. | [Selection area tools](https://help.clip-studio.com/en-us/manual_en/330_selection/Selection_area.htm) |
+
+The [selection launcher](https://help.clip-studio.com/en-us/manual_en/330_selection/Selection_Launcher.htm) follows the outline. Its eight buttons, from left to right, are **Deselect**, **Invert selected area**, **Delete**, **Delete outside selection**, **Cut and paste**, **Copy and paste**, **Scale and rotate**, and **Fill selection**. Fill uses the foreground color. Each paste puts selected content on a new active layer directly above its source, in the same position. Cut also clears that area on the source. Both actions stay inside the drawing and take one undo step.
+
+Choose **Move layer** (V) and drag anywhere on the sheet to move the active layer. With a selection, only the selected pixels and the outline travel. Release to commit. Committed moves and transformations clip pixels beyond the sheet edges. Undo restores them. Locked or hidden layers cannot be edited, and transparent-pixel lock prevents moves, cuts and deletion. See CELSYS’s [layer operations](https://help.clip-studio.com/en-us/manual_en/180_layers/Basic_operations.htm) for the reference behavior.
+
+**Scale and rotate** opens a box with eight handles. Drag inside to move, outside to rotate around the cross, or on a handle to resize. Proportions are preserved by default. Hold Shift to resize freely or to snap rotation to 45° increments. Ctrl-drag a corner to warp it independently or an edge handle to move both adjacent corners. Sketchlet keeps the four corners convex. The [transformation guide](https://help.clip-studio.com/en-us/manual_en/360_transform/Types_of_transformations.htm) and [Tool Settings palette](https://help.clip-studio.com/en-us/manual_en/360_transform/Transform_using_the_Tool_Settings_palette.htm) describe the corresponding CSP modes and settings.
+
+Choose **OK** or press Enter to apply. Choose **Cancel** or press Escape to discard the preview. When you switch tools mid-transform, **Yes** applies the edit, **No** discards it, and **Cancel** keeps the current tool and preview. Until you apply, snapshots and exports keep the last committed pixels. Outlines and handles stay out of exported images.
+
 ### Studio shortcuts
 
 Click the sheet or its surrounding gray area to focus the canvas. Pan, zoom and rotation can start anywhere in that area. Drawing, erasing, filling and sampling colors must start on the sheet. Use Command in place of Ctrl on Mac. Zoom, pan, rotation and flipping affect the view only. Downloaded images retain the original orientation and dimensions.
@@ -141,6 +160,9 @@ The pen and eraser cursor shows the tip's nominal outline at the current zoom, i
 | Action | Keys |
 | --- | --- |
 | Pen, eraser, eyedropper | B or P, E, I |
+| Selection area, Move layer | S, V |
+| Deselect, delete selected pixels | Ctrl D, Delete |
+| Invert selection, transform selection | Ctrl Shift I, Ctrl T where the browser allows |
 | Line and shape | U |
 | Fill | G |
 | Pan, zoom, rotate | H, Z, R. Drag horizontally to zoom or rotate. Right zooms in, left zooms out. |
@@ -233,7 +255,7 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
 - `undo(): boolean` reverses one operation. `redo(): boolean` restores it. `clear(): boolean` adds an undoable boundary. These methods return false for a no-op. A new edit or a successful document load discards pending redos. The redo stack stays in memory and is excluded from snapshots. When undo or clear finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
-- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, layer edit or selection, successful undo, redo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4 | 5 | 6, reason: 'stroke' | 'layer' | 'undo' | 'redo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means that no visible layer with positive opacity has painting operations since its last clear. For a pixel check after erasing use `skipEmpty` on snapshot export.
+- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, layer edit, active layer change, successful undo, redo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4 | 5 | 6 | 7, reason: 'stroke' | 'layer' | 'undo' | 'redo' | 'clear' | 'load', empty: boolean }`. Bucket fills emit the stroke reason. Launcher edits and moves emit the layer reason. Changing just the selection outline emits no event. Empty means that no visible layer with positive opacity has painting operations since its last clear. For a pixel check after erasing use `skipEmpty` on snapshot export.
 
 ### Export a saved document
 
@@ -308,7 +330,11 @@ Mouse and touch strokes with tilt settings use `brush.detail.ignoreTilt` to bypa
 
 Layer edits add an `activeLayer` id to the document and `LayerChange` entries to its chronological operations. A new document starts with layer 1. Each `add` allocates the next integer id and inserts the new layer above the referenced id. A `move` records the final position in `to`, counting from zero at the bottom. Other layer actions are `up`, `down`, `remove` and `set`. A `set` changes one of `name`, `opacity`, `visible`, `locked` or `alphaLock`. Selection is saved without consuming an undo step. Strokes, fills and clear operations target their `layer` id, defaulting to 1. Locking transparent pixels affects subsequent painting. Saved history retains deleted layers so deletion can be undone.
 
-This reader loads versions 1–6. Sketchlet writes the earliest version that can represent the remaining history after undo. Hosts that validate documents or change events should accept version 6 and the `layer` reason. Use PNG export for viewers with older readers.
+### Version 7
+
+Selection edits add `RegionEdit` operations with `type: 'region'`, an optional layer id, an action of `erase`, `cut`, `copy` or `transform`, and coverage spans in the version 4 `runs` format. Delete outside stores the inverted mask. Cut and copy allocate a layer using the next id. A transform maps the mask’s bounding rectangle to four `quad` points in sheet pixels, starting at the top left and proceeding clockwise. Strokes can also record coverage spans in `clip`. Spans count toward the sample limit. The current marquee and unfinished gestures are transient.
+
+This reader loads versions 1–7. Sketchlet writes the earliest version that can represent the remaining history after undo. Hosts that validate documents or change events should accept version 7 and the `layer` reason. Use PNG export for viewers with older readers.
 
 ## Browser and access targets
 
