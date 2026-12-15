@@ -34,6 +34,9 @@ export class Drawing {
 
   get stack() { return this.#stack }
   preview(id: number) { return this.#renderer?.preview(id) ?? '' }
+  previewOpacity(value?: number) {
+    if (!this.#active) this.#renderer?.previewOpacity(this.#stack, value)
+  }
 
   editLayer(edit: LayerEdit) {
     if (this.#active || !this.#stack.marks.has(edit.id)) return false

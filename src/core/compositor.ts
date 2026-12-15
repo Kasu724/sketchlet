@@ -53,7 +53,12 @@ export class Compositor {
     resizeCanvas(thumbnail, 0, 0)
   }
 
-  present(commit = false) {
+  previewOpacity(stack: LayerStack, value?: number) {
+    if (!this.#planes && value !== undefined) this.replay(stack, undefined, false, false, true)
+    this.present(false, stack.current.visible ? value : 0)
+  }
+
+  present(commit = false, opacity = this.#opacity) {
     const planes = this.#planes
     const target = this.target
     if (planes) {
@@ -62,7 +67,7 @@ export class Compositor {
       target.globalCompositeOperation = 'source-over'
       target.clearRect(0, 0, target.canvas.width, target.canvas.height)
       blit(target, planes.below.canvas, 100)
-      blit(target, planes.active.canvas, this.#opacity)
+      blit(target, planes.active.canvas, opacity)
       blit(target, planes.above.canvas, 100)
       target.restore()
     }
@@ -78,10 +83,10 @@ export class Compositor {
     }
   }
 
-  replay(stack: LayerStack, active?: PackedStroke, resized = false, live = false) {
+  replay(stack: LayerStack, active?: PackedStroke, resized = false, live = false, isolate = stack.edited) {
     this.#previews.clear()
     this.#selected = stack.active
-    if (!stack.edited) {
+    if (!isolate) {
       this.release()
       this.direct.replay(stack.marks.get(1)!, active, resized, live)
       if (stack.hasInk) this.#capture(1, this.target.canvas)
