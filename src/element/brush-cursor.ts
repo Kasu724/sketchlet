@@ -2,7 +2,7 @@ import { surface, type BrushPreset, type BrushTip } from '../contract.js'
 import { orientation } from '../core/input.js'
 import type { Navigation } from './navigation.js'
 
-const outlines = new WeakMap<BrushTip, string>()
+const contours = new WeakMap<BrushTip, string>()
 const ellipse = 'M-50 0a50 50 0 1 0 100 0a50 50 0 1 0 -100 0'
 const shapes = {
   round: ellipse, square: 'M-50 -50h100v100h-100Z', diamond: 'M0 -50L50 0 0 50 -50 0Z',
@@ -11,7 +11,7 @@ const shapes = {
 // Trace a bounded grid once per mask. Marching squares keeps holes and
 // detached islands visible without reading back pixels from the drawing.
 function contour(tip: BrushTip) {
-  const cached = outlines.get(tip)
+  const cached = contours.get(tip)
   if (cached) return cached
   const alpha = atob(tip.alpha)
   const { width, height } = tip
@@ -36,7 +36,7 @@ function contour(tip: BrushTip) {
       }
     }
   }
-  outlines.set(tip, path || ellipse)
+  contours.set(tip, path || ellipse)
   return path || ellipse
 }
 
@@ -44,9 +44,13 @@ export function brushCursor(viewport: HTMLElement, nav: Navigation, current: () 
   const root = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   root.setAttribute('class', 'brush-cursor')
   root.setAttribute('aria-hidden', 'true')
-  root.innerHTML = '<path vector-effect="non-scaling-stroke"/><path d="M-7 0h4M3 0h4M0 -7v4M0 3v4"/>'
-  const outline = root.querySelector('path')!
-  const center = root.querySelector('path:last-child')! as SVGPathElement
+  // Two tones stay legible even on 50% gray where color inversion vanishes.
+  root.innerHTML = `<path vector-effect="non-scaling-stroke" stroke="white" stroke-width="2.4" opacity=".8"/>
+    <path vector-effect="non-scaling-stroke"/>
+    <g><path d="M-7 0h4M3 0h4M0 -7v4M0 3v4" stroke="white" stroke-width="2.4"/>
+    <path d="M-7 0h4M3 0h4M0 -7v4M0 3v4"/></g>`
+  const outlines = root.querySelectorAll(':scope > path')
+  const center = root.querySelector('g')!
   viewport.append(root)
   let lastPath = ''
   let lastTransform = ''
@@ -79,7 +83,7 @@ export function brushCursor(viewport: HTMLElement, nav: Navigation, current: () 
       shape === 'material' ? (tip ? contour(tip) : ellipse) : shapes[shape]
     if (lastPath !== path) {
       lastPath = path
-      outline.setAttribute('d', path)
+      outlines.forEach(outline => outline.setAttribute('d', path))
     }
     if (previous && (x !== previous.x || y !== previous.y)) {
       heading = Math.atan2(y - previous.y, x - previous.x) * 180 / Math.PI
@@ -101,7 +105,7 @@ export function brushCursor(viewport: HTMLElement, nav: Navigation, current: () 
       `rotate(${nav.angle}) scale(${sx} ${sy}) rotate(${angle}) scale(${w} ${h})`
     if (lastTransform !== transform) {
       lastTransform = transform
-      outline.setAttribute('transform', transform)
+      outlines.forEach(outline => outline.setAttribute('transform', transform))
     }
   }
 }

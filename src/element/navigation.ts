@@ -23,6 +23,7 @@ export class Navigation {
   update = () => {}
   swap = () => {}
   #space = false
+  #alt = false
   #pointer?: PointerEvent
   #outline!: ReturnType<typeof brushCursor>
   #observer?: ResizeObserver
@@ -35,11 +36,23 @@ export class Navigation {
     private readonly finish: () => void,
     private readonly resize: () => void,
   ) {
-    canvas.addEventListener('keydown', event => this.#key(event))
+    canvas.addEventListener('keydown', event => {
+      if (event.key === 'Alt') {
+        this.#alt = true
+        this.cursor()
+      } else this.#key(event)
+    })
     canvas.addEventListener('keyup', event => {
+      if (event.key === 'Alt') {
+        this.#alt = false
+        this.cursor()
+      }
       if (event.code === 'Space' && this.#space) this.#temporary(false)
     })
-    canvas.addEventListener('blur', () => this.#temporary(false))
+    canvas.addEventListener('blur', () => {
+      this.#alt = false
+      this.#temporary(false)
+    })
     canvas.addEventListener('pointermove', event => {
       const drag = this.#drag
       if (!drag || drag.id !== event.pointerId) return
@@ -75,12 +88,14 @@ export class Navigation {
     this.#bars = { y: bind('y'), x: bind('x') }
     const track = (event: PointerEvent) => {
       if (!event.isPrimary) return
+      this.#alt = event.altKey
       this.#pointer = event.pointerType === 'touch' ? undefined : event
       this.cursor()
     }
     viewport.addEventListener('pointermove', track)
     viewport.addEventListener('pointerenter', track)
     const leave = () => {
+      this.#alt = false
       this.#pointer = undefined
       this.cursor()
     }
@@ -128,6 +143,7 @@ export class Navigation {
   get mode(): Mode { return this.#space ? 'hand' : this.auxiliary ?? this.host.tool }
 
   cancel() {
+    this.#alt = false
     this.#pointer = undefined
     this.#bars.x.cancel()
     this.#bars.y.cancel()
@@ -153,8 +169,8 @@ export class Navigation {
   cursor() {
     const drawing = !this.host.disabled && !this.#drag && (this.mode === 'pen' || this.mode === 'eraser')
     const pointer = drawing ? this.#pointer : undefined
-    this.#outline(pointer?.altKey ? undefined : pointer)
-    this.canvas.style.cursor = this.host.disabled ? 'default' : pointer ? (pointer.altKey ? 'copy' : 'none')
+    this.#outline(this.#alt ? undefined : pointer)
+    this.canvas.style.cursor = this.host.disabled ? 'default' : pointer ? (this.#alt ? 'copy' : 'none')
       : this.#drag?.mode === 'hand' ? 'grabbing' : cursors[this.mode]
     const viewport = this.canvas.parentElement
     if (viewport) viewport.style.cursor = pointer || this.#drag || ['hand', 'rotate', 'zoom'].includes(this.mode)
