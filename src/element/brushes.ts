@@ -27,6 +27,9 @@ export const presetStyles = `
 .preset-rename [role=alert]:empty { display:none }
 .preset-rename div { display:flex; justify-content:flex-end; gap:4px; margin-top:6px }
 .preset-rename button { padding:2px 8px; border-color:#727680 }
+.preset-actions { display:flex; gap:2px }
+.lock-preset svg { width:16px; height:16px }
+.lock-preset[aria-pressed=false] .shackle-closed, .lock-preset[aria-pressed=true] .shackle-open { display:none }
 ${sliderStyles}
 ${editorStyles}
 `
@@ -38,6 +41,13 @@ function preset(name: string, size: number, settings: Partial<BrushPreset> = {})
 
 function copyPreset(brush: BrushPreset): BrushPreset {
   return structuredClone(brush)
+}
+
+function restorePreset(item: BrushPreset, settings: BrushPreset) {
+  for (const key of ['tip', 'textureTip', 'dualTip', 'extraTips', 'detail', 'stabilization', 'seed', 'importNotes'] as const) {
+    delete item[key]
+  }
+  Object.assign(item, copyPreset(settings), { name: item.name })
 }
 
 // Draw a small sample with the same engine used for the artwork, independent
@@ -80,17 +90,30 @@ export function brushPanels(host: SketchletCanvas) {
   }
   const chosen = { pen: presets.pen[0], eraser: presets.eraser[0] }
   const original = new WeakMap<BrushPreset, BrushPreset>()
+  const locked = new WeakMap<BrushPreset, BrushPreset>()
   const imported = new WeakSet<BrushPreset>()
+  let lastTool = host.tool
   const content = document.createElement('div')
   content.className = 'presets'
   content.innerHTML = `<div class="list"></div><div class="imports">
     <button title="Import Photoshop ABR or Clip Studio Paint SUT">＋ Import brush</button>
-    <input type="file" accept=".abr,.sut" hidden><button class="edit-preset" title="Brush editor" aria-label="Brush editor">${wrench}</button></div>
+    <input type="file" accept=".abr,.sut" hidden>
+    <div class="preset-actions">
+      <button class="lock-preset" type="button" aria-label="Lock brush settings"
+        aria-description="Temporary edits reset when you switch brushes. Unlock to keep your current edits." aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/>
+          <path class="shackle-open" d="M8 10V7a4 4 0 0 1 7.5-2"/>
+          <path class="shackle-closed" d="M8 10V7a4 4 0 0 1 8 0v3"/>
+        </svg>
+      </button>
+      <button class="edit-preset" title="Brush editor" aria-label="Brush editor">${wrench}</button>
+    </div></div>
     <div role="status"></div>
     <div class="preset-popup" popover="manual" hidden>
       <div class="preset-menu" role="menu" aria-label="Brush preset actions">
         <button type="button" role="menuitem" tabindex="-1">Duplicate</button>
         <button type="button" role="menuitem" tabindex="-1">Rename</button>
+        <button type="button" role="menuitem" tabindex="-1">Lock brush settings</button>
         <button type="button" role="menuitem" tabindex="-1">Delete</button>
         <button type="button" role="menuitem" tabindex="-1">Reset</button>
       </div>
@@ -104,12 +127,13 @@ export function brushPanels(host: SketchletCanvas) {
   const status = content.querySelector<HTMLElement>('[role=status]')!
   const file = content.querySelector<HTMLInputElement>('input[type=file]')!
   const importButton = content.querySelector('button')!
+  const lockButton = content.querySelector<HTMLButtonElement>('.lock-preset')!
   const popup = content.querySelector<HTMLElement>('.preset-popup')!
   const nativePopover = typeof popup.showPopover === 'function' && typeof popup.hidePopover === 'function'
   if (!nativePopover) popup.removeAttribute('popover')
   const menu = popup.querySelector<HTMLElement>('.preset-menu')!
   const menuItems = [...menu.querySelectorAll('button')]
-  const [duplicate, rename, remove, reset] = menuItems
+  const [duplicate, rename, menuLock, remove, reset] = menuItems
   const form = popup.querySelector('form')!
   const nameInput = form.querySelector('input')!
   const error = form.querySelector<HTMLElement>('[role=alert]')!
@@ -125,6 +149,7 @@ export function brushPanels(host: SketchletCanvas) {
   const grid = size.querySelectorAll<HTMLButtonElement>('button')
   const current = () => chosen[host.tool]
   const stabilization = () => current().stabilization ?? 0
+  const sizeFor = (tool: Tool) => tool === 'pen' ? host.penSize : host.eraserSize
   const setSize = (n: number, tool = host.tool) => {
     const bounded = Math.min(2000, Math.max(.7, n))
     if (tool === 'pen') host.penSize = bounded
@@ -133,6 +158,7 @@ export function brushPanels(host: SketchletCanvas) {
   const editor = brushEditor(host, settings, current, () => presets[host.tool], setSize, updatePreview,
     () => resetBrush(current()), () => original.set(current(), copyPreset(current())))
   content.querySelector<HTMLButtonElement>('.edit-preset')!.onclick = editor.open
+  lockButton.onclick = () => { if (!host.disabled) toggleLock(current()) }
   const factor = Math.log(2000 / .7)
   slider.oninput = () => setSize(Math.round(7 * Math.exp(slider.valueAsNumber / 1000 * factor)) / 10)
   value.onchange = () => {
@@ -142,8 +168,25 @@ export function brushPanels(host: SketchletCanvas) {
   slider.onchange = () => updatePreview()
   for (const button of grid) button.onclick = () => { setSize(Number(button.dataset.size)); updatePreview() }
 
+  function updateLock() {
+    const on = locked.has(current())
+    lockButton.setAttribute('aria-pressed', String(on))
+    lockButton.title = on ? 'Unlock brush settings and keep current edits' : 'Lock brush settings'
+  }
+
+  function toggleLock(item: BrushPreset) {
+    if (!locked.delete(item)) locked.set(item, copyPreset(item))
+    updateLock()
+  }
+
   function choose(tool: Tool, item: BrushPreset) {
     if (host.disabled) return
+    const previous = chosen[tool]
+    const snapshot = locked.get(previous)
+    if (item !== previous && snapshot) {
+      restorePreset(previous, snapshot)
+      updatePreview(previous)
+    }
     chosen[tool] = item
     setSize(item.size, tool)
     // Return from a temporary navigation tool to the selected brush.
@@ -221,6 +264,7 @@ export function brushPanels(host: SketchletCanvas) {
     cancel()
     const rect = button.getBoundingClientRect()
     target = { tool, item, button, x: point?.clientX ?? rect.left, y: point?.clientY ?? rect.bottom }
+    menuLock.textContent = locked.has(item) ? 'Unlock brush settings' : 'Lock brush settings'
     remove.setAttribute('aria-disabled', String(presets[tool].length === 1))
     form.hidden = true
     menu.hidden = false
@@ -324,11 +368,16 @@ export function brushPanels(host: SketchletCanvas) {
     closeAndFocus()
   }
 
+  menuLock.onclick = () => {
+    if (!target || host.disabled) return
+    toggleLock(target.item)
+    closeAndFocus()
+  }
+
   function resetBrush(item: BrushPreset) {
     const defaults = original.get(item)
     if (!defaults || host.disabled) return
-    for (const key of ['tip', 'textureTip', 'dualTip', 'extraTips', 'detail', 'stabilization'] as const) delete item[key]
-    Object.assign(item, copyPreset(defaults), { name: item.name })
+    restorePreset(item, defaults)
     editor.restore(item)
     if (item === current()) setSize(item.size)
     updatePreview(item)
@@ -376,15 +425,31 @@ export function brushPanels(host: SketchletCanvas) {
   }
 
   function sync() {
-    if (visible !== presets[host.tool]) renderChoices()
+    const tool = host.tool
+    if (tool !== lastTool) {
+      const previousTool = lastTool
+      lastTool = tool
+      const previous = chosen[previousTool]
+      const snapshot = locked.get(previous)
+      if (snapshot) {
+        restorePreset(previous, snapshot)
+        // The size setter synchronously runs sync again with the new tool.
+        if (sizeFor(previousTool) !== previous.size) {
+          setSize(previous.size, previousTool)
+          return
+        }
+      }
+    }
+    if (visible !== presets[tool]) renderChoices()
     const item = current()
-    const n = host.tool === 'pen' ? host.penSize : host.eraserSize
+    const n = sizeFor(tool)
     item.size = n
     slider.value = String(Math.log(n / .7) / factor * 1000)
     value.value = String(n)
     syncSlider(slider)
     for (const button of grid) button.setAttribute('aria-pressed', String(Number(button.dataset.size) === n))
     for (const [brush, button] of buttons) button.setAttribute('aria-pressed', String(brush === item))
+    updateLock()
     editor.sync()
     importButton.disabled = busy || host.disabled
   }
