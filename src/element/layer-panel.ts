@@ -1,4 +1,5 @@
 import { maxLayers, type Layer, type LayerEdit } from '../core/layers.js'
+import { layerDrag } from './layer-drag.js'
 
 const icons = {
   visible: '<path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8Z"/><circle cx="8" cy="8" r="1.8"/>',
@@ -15,7 +16,7 @@ const icon = (key: keyof typeof icons) =>
   `<svg viewBox="0 0 16 16" aria-hidden="true">${icons[key]}</svg>`
 
 export const layerStyles = `
-.layer-panel { background:var(--base) }
+.layer-panel { background:var(--base); display:flex; flex-direction:column }
 .layer-opacity, .layer-actions {
   display:flex; align-items:center; padding:2px 5px; gap:4px; background:var(--surface);
 }
@@ -42,7 +43,14 @@ export const layerStyles = `
 .layer-actions > span { flex:1 }
 .layer-icon { display:grid; place-items:center; width:26px; min-height:26px }
 .layer-panel svg { width:16px; height:16px; stroke-width:1.2 }
-.layer-stack { margin:0; padding:0; list-style:none }
+.layer-stack { margin:0; padding:0; list-style:none; overflow:auto; overscroll-behavior:contain; flex:1; min-height:40px }
+.layer-ghost, .layer-insertion { position:absolute; z-index:12; pointer-events:none }
+.layer-ghost {
+  display:flex; align-items:center; gap:8px; padding-right:7px; white-space:nowrap;
+  background:var(--surface); opacity:.65; box-shadow:0 1px 3px #0008;
+}
+.layer-insertion { height:3px; background:#ff3038 }
+.layer-select[data-dragging] { opacity:.55; cursor:grabbing }
 .layer-row {
   display:grid; grid-template-columns:30px minmax(0,1fr); align-items:stretch; min-height:40px;
   border-bottom:1px solid var(--line);
@@ -55,7 +63,7 @@ export const layerStyles = `
 .layer-row > .layer-icon:hover:not(:disabled) { background:#ffffff18; color:white }
 .layer-select {
   display:flex; align-items:center; gap:8px; padding:4px 7px; text-align:start; border-radius:0;
-  grid-area:1 / 2; white-space:nowrap;
+  grid-area:1 / 2; white-space:nowrap; cursor:grab; touch-action:none;
 }
 .layer-select[aria-pressed=true] {
   background:#526683; border-color:transparent; border-inline-start-color:#adc8ef;
@@ -134,6 +142,7 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
   stack.setAttribute('role', 'list')
   stack.setAttribute('aria-label', 'Layer stack')
   content.append(opacity, actions, stack)
+  const drag = layerDrag(stack, (id, to) => edit({ action: 'move', id, to }))
   const rows = new Map<number, Row>()
   let layers: readonly Layer[] = []
   let active: Layer | undefined
@@ -274,6 +283,7 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
     select.type = 'button'
     select.className = 'layer-select'
     select.setAttribute('aria-keyshortcuts', 'F2 Delete ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown')
+    select.onpointerdown = event => { if (!disabled && !renaming) drag.begin(event, id, select) }
     select.onclick = () => { if (!disabled && active?.id !== id) edit({ action: 'select', id }) }
     const thumb = document.createElement('span')
     thumb.className = 'layer-thumb'
@@ -319,7 +329,7 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
     row.eye.title = layer.visible ? 'Hide ' + layer.name : 'Show ' + layer.name
     row.select.setAttribute('aria-label', layer.name)
     row.select.setAttribute('aria-pressed', String(active?.id === layer.id))
-    row.select.title = layer.name + ' (F2 to rename)'
+    row.select.title = layer.name + ' · Drag to reorder · Double-click or press F2 to rename'
     if (row.name.textContent !== layer.name) row.name.textContent = layer.name
     row.lock.hidden = !layer.locked
     row.alpha.hidden = !layer.alphaLock
@@ -375,6 +385,7 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
       }
     },
     cancel() {
+      drag.cancel()
       finishRename(false, !!renaming && focused() === renaming.row.field)
       cancelOpacity()
     },

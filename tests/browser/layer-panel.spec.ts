@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { SketchletCanvas } from 'sketchlet'
 
 const host = (page: Page) => page.locator('sketchlet-canvas')
@@ -6,6 +6,21 @@ const panel = (page: Page) => host(page).locator('.layer-panel')
 const rows = (page: Page) => panel(page).getByRole('listitem')
 const button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true })
 const snapshot = (page: Page) => host(page).evaluate((el: SketchletCanvas) => el.getDocument())
+const layerSelect = (page: Page, name: string) => button(page, name).and(panel(page).locator('.layer-select'))
+const ghost = (page: Page) => host(page).locator('.layer-ghost')
+const insertion = (page: Page) => host(page).locator('.layer-insertion')
+
+async function box(locator: Locator) {
+  const bounds = await locator.boundingBox()
+  if (!bounds) throw new Error('Expected a visible drag source or target')
+  return bounds
+}
+
+async function pointAt(page: Page, target: Locator, fraction = .5) {
+  const bounds = await box(target)
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height * fraction, { steps: 6 })
+  return bounds
+}
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -105,6 +120,142 @@ test('rename, select, reorder and remove layers with the keyboard', async ({ pag
   await host(page).evaluate((el: SketchletCanvas) => el.setDisabled(true))
   await expect(panel(page).locator('[aria-label="Add layer"]')).toBeDisabled()
   await expect(panel(page).locator('[aria-label="Layer opacity"]')).toBeDisabled()
+})
+
+test('drag layers across the stack and restore their order with undo, redo and document load', async ({ page }) => {
+  const add = button(page, 'Add layer')
+  await add.click()
+  await add.click()
+  const names = panel(page).locator('.layer-name')
+  const order = ['Layer 3', 'Layer 2', 'Layer 1']
+  const first = layerSelect(page, 'Layer 1')
+  const before = await snapshot(page)
+  await expect(names).toHaveText(order)
+  await expect(first).toHaveAttribute('aria-pressed', 'false')
+
+  await pointAt(page, first)
+  await page.mouse.down()
+  await expect(ghost(page)).toBeHidden()
+  const top = await pointAt(page, rows(page).first(), .25)
+  await expect(ghost(page)).toBeVisible()
+  await expect(ghost(page)).toHaveText('Layer 1')
+  expect(await ghost(page).evaluate(element => element.getRootNode() instanceof ShadowRoot)).toBe(true)
+  const opacity = await ghost(page).evaluate(element => Number(getComputedStyle(element).opacity))
+  expect(opacity).toBeGreaterThan(0)
+  expect(opacity).toBeLessThan(1)
+  await expect(insertion(page)).toBeVisible()
+  await expect(insertion(page)).toHaveCSS('background-color', 'rgb(255, 48, 56)')
+  const upperMarker = await box(insertion(page))
+  expect(Math.abs(upperMarker.y + upperMarker.height / 2 - top.y)).toBeLessThan(4)
+  expect((await snapshot(page)).operations).toEqual(before.operations)
+
+  await page.mouse.up()
+  const movedOrder = ['Layer 1', 'Layer 3', 'Layer 2']
+  await expect(names).toHaveText(movedOrder)
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  await expect(insertion(page)).toBeHidden()
+  await expect(ghost(page)).toBeHidden()
+  const moved = await snapshot(page)
+  expect(moved.operations).toEqual([...before.operations, { type: 'layer', action: 'move', id: 1, to: 2 }])
+  expect(moved.activeLayer).toBe(1)
+
+  await host(page).getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(names).toHaveText(order)
+  expect((await snapshot(page)).operations).toEqual(before.operations)
+  await host(page).getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(names).toHaveText(movedOrder)
+  expect(await snapshot(page)).toEqual(moved)
+
+  await pointAt(page, first)
+  await page.mouse.down()
+  const bottom = await pointAt(page, rows(page).last(), .75)
+  await expect(insertion(page)).toBeVisible()
+  const lowerMarker = await box(insertion(page))
+  expect(Math.abs(lowerMarker.y + lowerMarker.height / 2 - (bottom.y + bottom.height))).toBeLessThan(4)
+  await page.mouse.up()
+  await expect(names).toHaveText(order)
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  expect((await snapshot(page)).operations).toEqual([...moved.operations, { type: 'layer', action: 'move', id: 1, to: 0 }])
+
+  await host(page).evaluate((el: SketchletCanvas, document) => el.loadDocument(document), moved)
+  await expect(names).toHaveText(movedOrder)
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  expect(await snapshot(page)).toEqual(moved)
+})
+
+test('cancel layer drags and preserve click selection and double-click renaming', async ({ page }) => {
+  await button(page, 'Add layer').click()
+  const first = layerSelect(page, 'Layer 1')
+  const second = layerSelect(page, 'Layer 2')
+  const before = await snapshot(page)
+
+  await pointAt(page, first)
+  await page.mouse.down()
+  await pointAt(page, second, .25)
+  await expect(insertion(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(insertion(page)).toBeHidden()
+  await expect(ghost(page)).toBeHidden()
+  await page.mouse.up()
+  expect(await snapshot(page)).toEqual(before)
+
+  await pointAt(page, first)
+  await page.mouse.down()
+  await pointAt(page, second, .25)
+  await expect(insertion(page)).toBeVisible()
+  await pointAt(page, host(page).locator('.viewport'))
+  await expect(insertion(page)).toBeHidden()
+  await page.mouse.up()
+  await expect(ghost(page)).toBeHidden()
+  await expect(panel(page).locator('.layer-name')).toHaveText(['Layer 2', 'Layer 1'])
+  await expect(second).toHaveAttribute('aria-pressed', 'true')
+  expect(await snapshot(page)).toEqual(before)
+
+  await pointAt(page, first)
+  await page.mouse.down()
+  await pointAt(page, second, .25)
+  await expect(insertion(page)).toBeVisible()
+  await pointAt(page, second, .75)
+  await page.mouse.up()
+  await expect(insertion(page)).toBeHidden()
+  await expect(ghost(page)).toBeHidden()
+  expect(await snapshot(page)).toEqual(before)
+
+  const bounds = await pointAt(page, first)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width / 2 + 3, bounds.y + bounds.height / 2)
+  await expect(ghost(page)).toBeHidden()
+  await expect(insertion(page)).toBeHidden()
+  await page.mouse.up()
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+
+  await second.dblclick()
+  const field = panel(page).getByRole('textbox', { name: 'Layer name' })
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('Layer 2')
+  await field.press('Escape')
+  await expect(field).toBeHidden()
+  await expect(second).toHaveAttribute('aria-pressed', 'true')
+  expect(await snapshot(page)).toEqual(before)
+})
+
+test('dragging near a list edge scrolls to an offscreen layer and stops after release', async ({ page }) => {
+  await host(page).evaluate((el: SketchletCanvas) => el.loadDocument({
+    version: 6, width: 1200, height: 900, activeLayer: 14,
+    operations: Array.from({ length: 13 }, (_, i) => ({ type: 'layer', action: 'add', id: i + 1 })),
+  }))
+  const stack = panel(page).locator('.layer-stack')
+  const rect = await box(stack)
+  const source = layerSelect(page, 'Layer 14')
+  await pointAt(page, source)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height - 5)
+  await expect.poll(() => stack.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1)
+  await page.mouse.up()
+  await expect(rows(page).last()).toHaveText('Layer 14')
+  await expect(ghost(page)).toBeHidden()
+  await expect(insertion(page)).toBeHidden()
+  expect((await snapshot(page)).operations.at(-1)).toEqual({ type: 'layer', id: 14, action: 'move', to: 0 })
 })
 
 test('an opacity drag records one change and the range supports keyboard steps', async ({ page }) => {

@@ -53,7 +53,7 @@ The Navigator shows the whole paper. When part of the paper is offscreen, a red 
 
 Select a layer to draw on it. New layers appear directly above the selection, up to 32. The white background is a display aid. Transparent PNG export includes only visible ink.
 
-- Use the plus and trash buttons to add or delete a layer. The last layer stays in place. Use the up and down buttons to reorder layers.
+- Use the plus and trash buttons to add or delete a layer. The last layer stays in place. Drag a layer by its name or thumbnail and release at the red line to move it in one undo step. Hold near an edge to scroll a long list. On touchscreens, hold briefly before dragging a scrollable list. Escape or dropping outside the list cancels the move. The up and down buttons also reorder layers.
 - Double-click a name or press F2 to rename it. Enter saves and Escape cancels. With a row focused, the arrow keys change selection, Alt + ↑/↓ moves that layer, and Delete removes it.
 - Click the eye to toggle visibility. Drag **Opacity** to preview the layer at 0–100% and release to commit a single undo step. Press Escape during a drag to cancel.
 - **Lock layer** protects the artwork from painting, erasing, clearing and deletion. **Lock transparent pixels** preserves the existing alpha, including partially transparent edges. You can recolor existing marks. Erasing and clearing are disabled while alpha is locked.
@@ -306,7 +306,7 @@ Mouse and touch strokes with tilt settings use `brush.detail.ignoreTilt` to bypa
 
 ### Version 6
 
-Layer edits add an `activeLayer` id to the document and `LayerChange` entries to its chronological operations. A new document starts with layer 1. Each `add` allocates the next integer id and inserts the new layer above the referenced id. Other layer actions are `up`, `down`, `remove` and `set`. A `set` changes one of `name`, `opacity`, `visible`, `locked` or `alphaLock`. Selection is saved without consuming an undo step. Strokes, fills and clear operations target their `layer` id, defaulting to 1. Locking transparent pixels affects subsequent painting. Saved history retains deleted layers so deletion can be undone.
+Layer edits add an `activeLayer` id to the document and `LayerChange` entries to its chronological operations. A new document starts with layer 1. Each `add` allocates the next integer id and inserts the new layer above the referenced id. A `move` records the final position in `to`, counting from zero at the bottom. Other layer actions are `up`, `down`, `remove` and `set`. A `set` changes one of `name`, `opacity`, `visible`, `locked` or `alphaLock`. Selection is saved without consuming an undo step. Strokes, fills and clear operations target their `layer` id, defaulting to 1. Locking transparent pixels affects subsequent painting. Saved history retains deleted layers so deletion can be undone.
 
 This reader loads versions 1–6. Sketchlet writes the earliest version that can represent the remaining history after undo. Hosts that validate documents or change events should accept version 6 and the `layer` reason. Use PNG export for viewers with older readers.
 
