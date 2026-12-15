@@ -10,7 +10,7 @@ import { enhanceSliders } from './sliders.js'
 import { panels, panelStyles } from './panels.js'
 import { studioStyles } from './studio-styles.js'
 import { scrollStyles } from './scrollbars.js'
-import { navigatorPanel, navigatorStyles } from './navigator.js'
+import { navigatorPanel, navigatorStyles, viewIcons } from './navigator.js'
 import { layerPanel, layerStyles } from './layer-panel.js'
 import type { LayerEdit } from '../core/layers.js'
 
@@ -28,11 +28,9 @@ const paths = {
   mirror: 'M12 2v20M8 5v14H2zM16 5v14h6z',
   vertical: 'M2 12h20M5 8h14V2zM5 16h14v6z',
   resetZoom: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7.5 7.5h9v9h-9z',
-  resetRotation: 'M6 5a9 9 0 1 0 12 0M12 2v4M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
+  ...viewIcons,
   fill: 'm3 12 9-9 8 8-9 9zM4 12h15M5 2l8 8M20 15q-5 7 0 7t0-7',
   figure: 'M3 8V4h14v10h-4M3 8v6h4M6 21 21 6M14 18a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
-  in: 'M5 12h14M12 5v14',
-  out: 'M5 12h14',
   left: 'M4 10a8 8 0 1 1 1 7M4 4v6h6',
   right: 'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
 }

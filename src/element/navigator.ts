@@ -39,14 +39,20 @@ export const navigatorStyles = `
 @media (pointer:coarse) { .navigator-row { --target:26px } }
 `
 
+export const viewIcons = {
+  out: 'M5 12h14',
+  in: 'M5 12h14M12 5v14',
+  resetRotation: 'M5 6.5A9.5 9.5 0 1 0 12 3H10m3-2.25L10 3l3 2.5M12 11.25a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 1 0 0-2.5Z',
+}
+
 const actions = {
-  out: ['Navigator zoom out', 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12h10'],
-  in: ['Navigator zoom in', 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12h10M12 7v10'],
+  out: ['Navigator zoom out', viewIcons.out],
+  in: ['Navigator zoom in', viewIcons.in],
   resetZoom: ['Navigator reset zoom', 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 8h8v8H8z'],
   reset: ['Navigator reset view', 'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 12h8M12 8v8'],
   left: ['Navigator rotate left', 'M4 10a8 8 0 1 1 1 7M4 4v6h6'],
   right: ['Navigator rotate right', 'M20 10a8 8 0 1 0-1 7M20 4v6h-6'],
-  resetRotation: ['Navigator reset rotation', 'M6 5a9 9 0 1 0 12 0M12 2v4M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2'],
+  resetRotation: ['Navigator reset rotation', viewIcons.resetRotation],
   mirror: ['Navigator flip horizontally', 'M12 2v20M8 5v14H2zM16 5v14h6z'],
   vertical: ['Navigator flip vertically', 'M2 12h20M5 8h14V2zM5 16h14v6z'],
 } satisfies Record<Action, [string, string]>
