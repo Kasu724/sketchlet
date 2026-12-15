@@ -2,6 +2,9 @@
 
 ## 0.4.0-rc.1 · Local candidate
 
+- Pan with horizontal and vertical scrollbars or the wheel. Zoom around the pointer with Ctrl + wheel or Ctrl +/−.
+- Preview the tip outline at the current zoom. Tiny brushes switch to a crosshair.
+- Import and edit independent pressure and tilt curves for size, opacity and density. Adjust thickness with pressure and keep narrow calligraphy strokes smooth.
 - Open Sub Tool Detail from the wrench or by double-clicking a preset. Test strokes, edit a pressure curve, pin settings and save per-preset defaults for the session.
 - Add brush dynamics, multi-tip sequences, ink mixing, jitter, spray, texture, dual brushes, watercolor edges, taper and anti-overflow.
 - Import more Clip Studio Paint settings and embedded previews, with notes for recognized approximations. CSP rendering and proprietary material data have compatibility limits.

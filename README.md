@@ -57,11 +57,15 @@ Double-click a pen or eraser preset, or select the wrench in **Sub Tool** or **T
 
 Point to a setting or focus it for help. Toggle the eye beside a setting to show it in **Tool Property**. **Save as default** remembers the current preset settings and visible controls for this session. **Reset to default** restores that snapshot, or the starting preset if you haven't saved one. Escape closes the editor. To keep two variants, duplicate a preset before editing. Saving a drawing preserves the strokes, while the preset list and editor preferences last only until the workspace closes.
 
+Expand the curves under **Brush Size**, **Ink** and **Brush tip** to adjust pressure and tilt separately for size, opacity and density. Thickness has its own pressure curve. For example, disable **Size by pressure** and raise **Thickness by pressure** to widen only the short axis as you press. Drag any of the five points or use the arrow keys. Hold Shift for ten-point steps.
+
+Tilt runs from upright on the left to horizontal on the right. **Size by tilt** controls how much the tip can shrink. **Max size by tilt** controls how much it can grow. At 0% and 150% respectively, a rising tilt curve widens the tip from its selected diameter to 1.5 times that diameter.
+
 The 19 categories follow the [Clip Studio Paint brush manual](https://help.clip-studio.com/en-us/manual_en/240_brushes/Customizing_brush_tools.htm). The links below open the corresponding CELSYS glossary pages. The controls and rendering described here are Sketchlet's.
 
 | Category | What you can adjust in Sketchlet |
 | --- | --- |
-| [Brush Size][brush-b] | Diameter in drawing or screen space, a one-pixel floor, minimum pressure size, tilt, speed and random size. Drag five pressure points or focus one and use the arrow keys. Linear, Soft and Firm are starting curves. |
+| [Brush Size][brush-b] | Diameter in drawing or screen space, a one-pixel floor, minimum pressure size, tilt, speed and random size. Linear, Soft and Firm are starting pressure curves. |
 | [Ink][brush-i] | Opacity, blend mode, pressure, tilt, speed and random opacity. Choose Blend, Running or Blur to pick up existing color, then tune amount, density and stretch. |
 | [Color Jitter][brush-c] | Random hue, saturation and brightness per impression or per stroke. |
 | [Anti-aliasing][brush-a] | None, weak, medium or strong edge smoothing. |
@@ -112,6 +116,10 @@ Changing tools, disabling drawing or disconnecting the widget discards unfinishe
 
 Click the sheet or its surrounding gray area to focus the canvas. Pan, zoom and rotation can start anywhere in that area. Drawing, erasing, filling and sampling colors must start on the sheet. Use Command in place of Ctrl on Mac. Zoom, pan, rotation and flipping affect the view only. Downloaded images retain the original orientation and dimensions.
 
+Drag either scrollbar to pan, click the track to move a page, or focus a scrollbar and use the arrow keys, Page Up, Page Down, Home or End. Once the canvas has focus, the wheel pans vertically and Shift + wheel pans horizontally. Ctrl + wheel and the zoom shortcuts keep the point under the pointer in place until you reach the pan limits. A zoom drag anchors at its start. The toolbar buttons zoom around the center of the view.
+
+The pen and eraser cursor shows the tip's nominal outline at the current zoom, including the angle and visible contours of imported masks. It switches to a crosshair when the on-screen diameter rounds to fewer than five CSS pixels. Screen-size brushes keep a fixed on-screen diameter within the brush size limits.
+
 | Action | Keys |
 | --- | --- |
 | Pen, eraser, eyedropper | B or P, E, I |
@@ -135,7 +143,7 @@ Use **Sub Tool → Import brush** to open a local file. Successful imports appea
 
 - Photoshop `.abr` versions 1 and 2 and versions 6, 7, 9, and 10 with subversion 1 or 2 support computed shapes and sampled tips. Samples may be raw or PackBits grayscale at 8 or 16 bits. When descriptors are unsupported the reader can fall back to the available tips. Mixed collections may yield only compatible entries.
 - Clip Studio Paint `.sut` support reads compatible Node and Variant data, including size and pressure controls, ink, jitter, tip dynamics, spray, spacing, texture, dual brush, watercolor edges, correction, taper and boundary settings where recognized. Look for notes after import and at the bottom of the selected preset's detail sections. To replace missing or low-resolution artwork, load your own PNG in Brush tip, Texture or 2 - Brush tip.
-- Sketchlet can read up to 16 primary tip previews, one secondary tip and one texture. Each mask uses up to 256 × 256 pixels. Some files reference CSP library assets or lack usable embedded PNG previews. Such brushes may use a substitute or fail to import. The reader limits decoding to 96 attempts and 24 million source pixels per file. Physical dimensions assume 350 dpi. Size curves are sampled at five points.
+- Sketchlet can read up to 16 primary tip previews, one secondary tip and one texture. Each mask uses up to 256 × 256 pixels. Some files reference CSP library assets or lack usable embedded PNG previews. Such brushes may use a substitute or fail to import. The reader limits decoding to 96 attempts and 24 million source pixels per file. Physical dimensions assume 350 dpi. Sketchlet samples supported pressure and tilt curves at five points and tightens automatic spacing for narrow tips.
 
 **Compatibility limits.** The importer uses [public observations of the SUT format](https://github.com/CanderFlower/brush-bridge/blob/main/docs/formats/csp.md) and [additional field notes](https://github.com/sandyseacastle/brush-converters/blob/main/docs/csp-internals.md). Unknown fields may be skipped. Canvas 2D approximates CSP mixing, pressure response, ribbon deformation, particle placement, dual masks and edge effects. Fine material detail and color can be lost when using preview masks. Long segments or very dense strokes may use wider spacing. Sketchlet has no vector paths for eraser intersections, separate reference layers, multi-layer erasing, rulers or vector magnets. Compare a sample stroke in both applications before relying on an imported brush.
 
@@ -274,6 +282,8 @@ A drawing with a bucket or enclosure fill and no advanced strokes in its history
 Drawings with advanced strokes use version 5. A stroke can include sparse `brush.detail` overrides (the exported TypeScript type `BrushDetail`), an unsigned 32-bit `brush.seed` for repeatable randomness, and optional `brush.extraTips`, `brush.textureTip` and `brush.dualTip` indices into the same mask table as `brush.tip`. The 4 MiB budget covers all masks together. The saved stroke includes the material data it needs for replay, independent of the source preset.
 
 When a stroke uses motion, `stroke.motion` stores one flattened triple per sample in order — normalized tilt and speed (0 to 1 each), then pen azimuth in degrees (−180 to 180). Pen tilt and direction depend on device support. Constant-pressure input keeps a steady pressure response. Speed effects, random variation and taper can still change the width.
+
+Mouse and touch strokes with tilt settings use `brush.detail.ignoreTilt` to bypass tilt response on replay. Older version 5 strokes that used the size pressure curve for opacity or density retain that response when loaded. New strokes store independent ink curves when needed.
 
 This reader loads versions 1–5. Sketchlet writes the earliest version that can represent the remaining history after undo. Hosts that validate documents or change events should accept 5 before enabling advanced brushes. Use PNG export for viewers with older readers.
 
