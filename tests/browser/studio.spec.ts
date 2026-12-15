@@ -135,6 +135,10 @@ test('import ABR and SUT through the file input and replay both in PNG output', 
   await file.setInputFiles({ name: 'Tile.abr', mimeType: 'application/octet-stream', buffer: data })
   await expect(button(page, 'Tile 1')).toHaveAttribute('aria-pressed', 'true')
   await button(page, '100 px').click()
+  await sheet(page).hover()
+  const outline = host(page).locator('.brush-cursor')
+  await expect(outline).toHaveAttribute('data-shape', 'material')
+  await expect(outline.locator('path').first()).toHaveAttribute('d', /^M.*L/)
   await sheet(page).click()
 
   const path = info.outputPath('stamp.sut')

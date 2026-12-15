@@ -1,4 +1,5 @@
-import type { SketchletCanvas, Tool } from '../contract.js'
+import type { BrushPreset, SketchletCanvas, Tool } from '../contract.js'
+import { brushCursor } from './brush-cursor.js'
 import type { Coordinates } from '../core/input.js'
 import { scrollbar } from './scrollbars.js'
 
@@ -12,6 +13,7 @@ const cursors = { fill: 'crosshair', figure: 'crosshair', pen: 'crosshair', eras
 // A view transform never changes the samples or the exported image.
 export class Navigation {
   zoom = 1
+  sheetWidth = 0
   angle = 0
   mirror = false
   vertical = false
@@ -21,7 +23,8 @@ export class Navigation {
   update = () => {}
   swap = () => {}
   #space = false
-  #pointer?: Anchor
+  #pointer?: PointerEvent
+  #outline!: ReturnType<typeof brushCursor>
   #observer?: ResizeObserver
   #bars!: Record<'x' | 'y', ReturnType<typeof scrollbar>>
   #drag?: { id: number; x: number; y: number; angle: number; zoom: number; mode: 'rotate' | 'hand' | 'zoom' }
@@ -57,10 +60,11 @@ export class Navigation {
     }
   }
 
-  bindViewport(viewport: HTMLElement) {
+  bindViewport(viewport: HTMLElement, current: () => BrushPreset) {
     // Navigation can start on either surface. Only the sheet receives drawing input.
     // Give touch hit testing a target here so nearby resize handles don't steal taps.
     viewport.tabIndex = -1
+    this.#outline = brushCursor(viewport, this, current)
     const frame = viewport.parentElement!
     const bind = (axis: 'x' | 'y') => scrollbar(frame, axis, offset => {
       if (this.host.disabled || this.#drag) return
@@ -71,11 +75,17 @@ export class Navigation {
     this.#bars = { y: bind('y'), x: bind('x') }
     const track = (event: PointerEvent) => {
       if (!event.isPrimary) return
-      this.#pointer = event.pointerType === 'touch' ? undefined : { clientX: event.clientX, clientY: event.clientY }
+      this.#pointer = event.pointerType === 'touch' ? undefined : event
+      this.cursor()
     }
     viewport.addEventListener('pointermove', track)
     viewport.addEventListener('pointerenter', track)
-    viewport.addEventListener('pointerleave', () => { this.#pointer = undefined })
+    const leave = () => {
+      this.#pointer = undefined
+      this.cursor()
+    }
+    viewport.addEventListener('pointerleave', leave)
+    viewport.addEventListener('pointercancel', leave)
     viewport.addEventListener('wheel', event => this.#wheel(event), { passive: false })
     viewport.addEventListener('pointerdown', event => this.#down(event), true)
   }
@@ -141,10 +151,13 @@ export class Navigation {
   }
 
   cursor() {
-    this.canvas.style.cursor = this.host.disabled ? 'default'
+    const drawing = !this.host.disabled && !this.#drag && (this.mode === 'pen' || this.mode === 'eraser')
+    const pointer = drawing ? this.#pointer : undefined
+    this.#outline(pointer?.altKey ? undefined : pointer)
+    this.canvas.style.cursor = this.host.disabled ? 'default' : pointer ? (pointer.altKey ? 'copy' : 'none')
       : this.#drag?.mode === 'hand' ? 'grabbing' : cursors[this.mode]
     const viewport = this.canvas.parentElement
-    if (viewport) viewport.style.cursor = this.#drag || ['hand', 'rotate', 'zoom'].includes(this.mode)
+    if (viewport) viewport.style.cursor = pointer || this.#drag || ['hand', 'rotate', 'zoom'].includes(this.mode)
       ? this.canvas.style.cursor : 'default'
   }
 
@@ -197,6 +210,7 @@ export class Navigation {
     const cos = Math.abs(Math.cos(this.angle * Math.PI / 180))
     const sin = Math.abs(Math.sin(this.angle * Math.PI / 180))
     const w = this.canvas.clientWidth * this.zoom, h = this.canvas.clientHeight * this.zoom
+    this.sheetWidth = w
     // At either end CSP leaves a quarter viewport between the near edge
     // of the rotated paper's bounding box and the edge of the viewport.
     const maxX = (w * cos + h * sin) / 2 + width / 4

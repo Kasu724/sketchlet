@@ -70,7 +70,6 @@ export function createElementClass(): CustomElementConstructor {
     }
 
     #sync() {
-      this.#navigation.cursor()
       this.#studio.sync(this.#drawing)
     }
 

@@ -89,3 +89,70 @@ test('zoom shortcuts, wheel and horizontal zoom drag anchor to the pointer after
   expect(await wheel(false)).toBe(false)
   expect((await snapshot(page)).operations).toEqual(strokes)
 })
+
+test('cursor follows size, zoom, nib angle, screen sizing and temporary tools', async ({ page }) => {
+  const cursor = host(page).locator('.brush-cursor')
+  const bounds = () => cursor.locator('path').first().evaluate(path => {
+    const matrix = (path as SVGPathElement).getScreenCTM()!
+    return { width: 100 * Math.hypot(matrix.a, matrix.b), height: 100 * Math.hypot(matrix.c, matrix.d),
+      angle: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI }
+  })
+  const width = (await sheet(page).boundingBox())!.width
+  await host(page).evaluate((el: SketchletCanvas, w) => { el.penSize = 4 * 1200 / w }, width)
+  await sheet(page).focus()
+  await sheet(page).hover()
+  await expect(cursor).toHaveAttribute('data-shape', 'crosshair')
+  await page.keyboard.press('Control+=')
+  await expect(cursor).toHaveAttribute('data-shape', 'round')
+  expect((await bounds()).width).toBeCloseTo(5, 1)
+  await page.keyboard.press('Control+0')
+  await button(page, 'Calligraphy').click()
+  await sheet(page).hover()
+  const nib = await bounds()
+  expect(nib.angle).toBeCloseTo(-30)
+  expect(nib.height / nib.width).toBeCloseTo(.18)
+  await button(page, 'Brush editor').click()
+  const editor = host(page).getByRole('dialog', { name: 'Sub Tool Detail' })
+  await editor.getByRole('checkbox', { name: 'Specify by size on screen' }).check()
+  await editor.getByRole('button', { name: 'Close brush editor' }).click()
+  await sheet(page).focus()
+  await sheet(page).hover()
+  await page.keyboard.press('Control+-')
+  expect((await bounds()).width).toBeCloseTo(50)
+  await page.keyboard.down('Space')
+  await expect(cursor).toBeHidden()
+  await page.keyboard.up('Space')
+  await expect(cursor).toBeVisible()
+  await page.keyboard.press('e')
+  expect((await bounds()).width).toBeCloseTo(36 * width * .8 / 1200, 1)
+  await page.keyboard.press('i')
+  await expect(cursor).toBeHidden()
+  await page.keyboard.press('b')
+  await expect(cursor).toBeVisible()
+  await host(page).evaluate((el: SketchletCanvas) => el.setDisabled(true))
+  await expect(cursor).toBeHidden()
+  expect((await snapshot(page)).operations).toHaveLength(0)
+})
+
+test('the narrow calligraphy nib makes a smooth broadside edge', async ({ page }) => {
+  await button(page, 'Calligraphy').click()
+  await host(page).evaluate((el: SketchletCanvas) => { el.penSize = 160 })
+  const box = (await sheet(page).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * .2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * .8, { steps: 40 })
+  await page.mouse.up()
+  const variation = await sheet(page).evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas
+    const data = canvas.getContext('2d')!.getImageData(0, 0, width, height).data
+    const left = []
+    for (let y = Math.floor(height * .35); y < height * .65; y++) {
+      let x = 0
+      while (x < width && data[4 * (y * width + x) + 3] < 128) x++
+      left.push(x)
+    }
+    return { start: Math.min(...left) / width, range: Math.max(...left) - Math.min(...left) }
+  })
+  expect(variation.start).toBeCloseTo(.442, 2)
+  expect(variation.range).toBeLessThanOrEqual(2)
+})

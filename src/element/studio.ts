@@ -92,9 +92,9 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   const workspace = get('.workspace')
   const viewport = get('.viewport')
   viewport.prepend(canvas)
-  nav.bindViewport(viewport)
   const colors = colorPanel(host)
   const brushes = brushPanels(host)
+  nav.bindViewport(viewport, brushes.current)
   const rail = toolRail(get('.rail'))
   const figures = figureTools(host, nav, canvas, viewport, commit, dismiss)
   const fills = fillTools(host, nav, canvas, viewport, area, dismiss)
@@ -208,6 +208,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       control('clear').disabled = disabled || !drawing.canClear
       colors.sync()
       brushes.sync()
+      nav.cursor()
       nav.update()
     },
   }
