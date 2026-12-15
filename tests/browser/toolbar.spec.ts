@@ -145,6 +145,8 @@ test('undo shortcuts act on the canvas and leave panel controls alone', async ({
   await surface.press('Control+Shift+z')
   expect(await operations(page)).toEqual(original)
   await surface.press('Meta+z')
+  await expect(surface).toBeFocused()
+  await expect(surface).toHaveCSS('outline-style', 'none')
   expect(await operations(page)).toEqual([])
 })
 

@@ -38,7 +38,7 @@ footer { font-size:11px; padding:4px 11px; gap:8px; border-top:1px solid var(--l
 .viewport { display:grid; place-items:center; grid-template:100% / 100%; position:relative; overflow:clip; container-type:size; touch-action:none; background:var(--sketchlet-mat, #24262a) }
 canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio:4 / 3; background:var(--sketchlet-surface, white);
   box-shadow:0 1px 7px #0007; touch-action:none }
-canvas:focus-visible { outline-offset:2px }
+.viewport > canvas:focus { outline:none }
 .notice { position:absolute; top:14px; padding:6px 14px; background:#202127ed; border-radius:4px; pointer-events:none }
 .dock, .floating { flex:none; background:var(--base) }
 .dock:empty { display:none }
