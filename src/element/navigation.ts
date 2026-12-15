@@ -1,3 +1,4 @@
+import type { Point } from '../core/region.js'
 import type { BrushPreset, SketchletCanvas, Tool } from '../contract.js'
 import { brushCursor } from './brush-cursor.js'
 import type { Coordinates } from '../core/input.js'
@@ -5,10 +6,10 @@ import { scrollbar } from './scrollbars.js'
 
 type Anchor = { clientX: number; clientY: number }
 
-export type Mode = Tool | 'fill' | 'figure' | 'hand' | 'picker' | 'zoom' | 'rotate'
+export type Mode = Tool | 'selection' | 'move' | 'fill' | 'figure' | 'hand' | 'picker' | 'zoom' | 'rotate'
 export type Action = 'in' | 'out' | 'resetZoom' | 'resetRotation' | 'reset' | 'left' | 'right' | 'mirror' | 'vertical'
-const shortcuts: Record<string, Mode> = { g: 'fill', u: 'figure', b: 'pen', p: 'pen', e: 'eraser', h: 'hand', i: 'picker', z: 'zoom', r: 'rotate' }
-const cursors = { fill: 'crosshair', figure: 'crosshair', pen: 'crosshair', eraser: 'crosshair', hand: 'grab', picker: 'copy', zoom: 'ew-resize', rotate: 'move' }
+const shortcuts: Record<string, Mode> = { s: 'selection', v: 'move', g: 'fill', u: 'figure', b: 'pen', p: 'pen', e: 'eraser', h: 'hand', i: 'picker', z: 'zoom', r: 'rotate' }
+const cursors = { selection: 'crosshair', move: 'move', fill: 'crosshair', figure: 'crosshair', pen: 'crosshair', eraser: 'crosshair', hand: 'grab', picker: 'copy', zoom: 'ew-resize', rotate: 'move' }
 
 // A view transform never changes the samples or the exported image.
 export class Navigation {
@@ -177,7 +178,14 @@ export class Navigation {
       ? this.canvas.style.cursor : 'default'
   }
 
+  guard = (action: () => void) => action()
+  endStroke() { this.finish() }
+
   select(mode: Mode) {
+    this.guard(() => this.#select(mode))
+  }
+
+  #select(mode: Mode) {
     this.finish()
     if (mode === 'pen' || mode === 'eraser') this.host.tool = mode
     else {
@@ -265,6 +273,19 @@ export class Navigation {
     this.update()
   }
 
+  project([x, y]: Point): Point {
+    const { width, height } = this.bounds()
+    const rect = this.canvas.getBoundingClientRect()
+    const viewport = this.canvas.parentElement!.getBoundingClientRect()
+    const dx = (x / 1200 - .5) * width * (this.mirror ? -1 : 1)
+    const dy = (y / 900 - .5) * height * (this.vertical ? -1 : 1)
+    const radians = this.angle * Math.PI / 180
+    return [
+      rect.left + rect.width / 2 - viewport.left + dx * Math.cos(radians) - dy * Math.sin(radians),
+      rect.top + rect.height / 2 - viewport.top + dx * Math.sin(radians) + dy * Math.cos(radians),
+    ]
+  }
+
   bounds(): Coordinates {
     const rect = this.canvas.getBoundingClientRect()
     const radians = this.angle * Math.PI / 180
@@ -298,6 +319,7 @@ export class Navigation {
   }
 
   #down(event: PointerEvent) {
+    if ((event.target as Element).closest('.selection-launcher')) return
     if (!event.isPrimary || this.host.disabled || event.button > 1) return
     const mode = event.button === 1 ? 'hand' : event.altKey ? 'picker' : this.mode
     const onSheet = this.#onSheet(event)

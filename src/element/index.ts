@@ -55,7 +55,7 @@ export function createElementClass(): CustomElementConstructor {
       this.#studio.cancelShapes()
       if (this.#drawing.editLayer(edit)) this.#changed('layer')
       else this.#sync()
-    })
+    }, this.#drawing, () => this.#changed('layer'))
 
     connectedCallback() {
       this.#sync()
@@ -79,7 +79,7 @@ export function createElementClass(): CustomElementConstructor {
     }
 
     #sync() {
-      this.#studio.sync(this.#drawing)
+      this.#studio.sync()
     }
 
     #changed(reason: ChangeDetail['reason']) {
@@ -102,9 +102,11 @@ export function createElementClass(): CustomElementConstructor {
     get tool() { return this.#tool }
     set tool(value: Tool) {
       if (value !== 'pen' && value !== 'eraser') throw new TypeError('Invalid tool')
-      this.#navigation.auxiliary = undefined
-      this.#tool = value
-      this.#sync()
+      this.#navigation.guard(() => {
+        this.#navigation.auxiliary = undefined
+        this.#tool = value
+        this.#sync()
+      })
     }
 
     get color() { return this.#color }

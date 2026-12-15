@@ -55,7 +55,7 @@ test('rail drags insert tools within and across sections without activating thei
 test('rail drags make sections at dividers and ends, and discard empty sections', async ({ page }) => {
   const initial = await order(page)
   expect(initial).toEqual([
-    'zoom', 'hand', 'rotate', '|',
+    'zoom', 'hand', 'rotate', 'move', 'selection', '|',
     'pen', 'eraser', 'picker', 'fill', 'figure',
   ])
   const dividers = rail(page).locator('hr')
