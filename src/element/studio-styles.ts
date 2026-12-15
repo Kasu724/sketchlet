@@ -35,8 +35,7 @@ footer { font-size:11px; padding:4px 11px; gap:8px; border-top:1px solid var(--l
 .rail { flex-direction:column; flex:none; padding:5px 4px; border-inline:1px solid var(--line); overflow:auto; scrollbar-width:none; z-index:3 }
 .rail button { width:34px; height:34px; flex:none }
 .rail hr { width:26px; height:1px; margin:3px 0 }
-.rail i { display:block; width:21px; height:21px; margin:0 auto 4px 3px; border:2px solid #a4bade; background:var(--ink); box-shadow:5px 5px 0 -1px white, 5px 5px 0 0 #191a1c; border-radius:2px }
-.viewport { display:grid; place-items:center; grid-template:100% / 100%; position:relative; overflow:clip; container-type:size; background:var(--sketchlet-mat, #24262a) }
+.viewport { display:grid; place-items:center; grid-template:100% / 100%; position:relative; overflow:clip; container-type:size; touch-action:none; background:var(--sketchlet-mat, #24262a) }
 canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio:4 / 3; background:var(--sketchlet-surface, white);
   box-shadow:0 1px 7px #0007; touch-action:none }
 canvas:focus-visible { outline-offset:2px }
@@ -50,8 +49,6 @@ canvas:focus-visible { outline-offset:2px }
 .panel header { display:flex; background:#292b30; padding-top:3px; align-items:stretch; justify-content:space-between; position:relative; z-index:2 }
 [role=tablist] { min-width:0; display:flex; gap:1px }
 [role=tab] { border-radius:0; border:0; border-top:1px solid #55585f; background:#3c3f45; padding:0 8px; min-height:24px; height:24px; font-size:11.5px; color:#cdd0d6; cursor:grab; touch-action:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-[role=tab]::before { content:""; display:inline-block; width:7px; height:10px; margin-right:5px; vertical-align:-1px;
- background:radial-gradient(circle,#b4b6bc 1px,transparent 1px) 0 0/3.5px 3.5px }
 [role=tab]:hover { background:#50535b; color:white }
 [role=tab][aria-selected=true] { color:white; background:var(--surface); border-top-color:#9eb9df }
 .color-panel { display:flex; flex-direction:column }

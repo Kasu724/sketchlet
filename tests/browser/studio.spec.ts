@@ -199,7 +199,8 @@ test('temporary pan survives repeated drags and releases back to drawing', async
 
 test('a phone can open brush properties, return to drawing and access the toolbar', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 })
-  await button(page, 'Brush settings').click()
+  await button(page, 'Pen').click()
+  await tab(page, 'Tool Property').click()
   await expect(host(page).locator('[data-key=flow]')).toBeVisible()
   await button(page, 'Collapse left pane').click()
   await expect(host(page).locator('[data-key=flow]')).toBeHidden()

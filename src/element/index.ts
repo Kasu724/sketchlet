@@ -126,7 +126,8 @@ export function createElementClass(): CustomElementConstructor {
       this.#changed('load')
     }
 
-    #edit(action: 'undo' | 'clear') {
+    #edit(action: 'undo' | 'redo' | 'clear') {
+      if (action === 'redo' && !this.#drawing.canRedo) return false
       // Finishing can synchronously notify a host that replaces or edits history.
       this.#studio.cancel()
       const revision = this.#historyRevision
@@ -137,6 +138,7 @@ export function createElementClass(): CustomElementConstructor {
     }
 
     undo() { return this.#edit('undo') }
+    redo() { return this.#edit('redo') }
     clear() { return this.#edit('clear') }
 
     exportPng(options?: ExportOptions) { return this.#drawing.exportPng(options) }

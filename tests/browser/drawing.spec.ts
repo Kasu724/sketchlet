@@ -99,12 +99,12 @@ test('host operations notify once, reject invalid loads atomically and work whil
     let rejected = false
     try { el.loadDocument({ ...doc, version: 1 }) } catch { rejected = true }
     const intact = JSON.stringify(doc) === JSON.stringify(el.getDocument())
-    const changes = [el.clear(), el.clear(), el.undo(), el.undo(), el.undo()]
+    const changes = [el.clear(), el.clear(), el.undo(), el.undo(), el.undo(), el.redo(), el.redo(), el.redo()]
     el.loadDocument(doc)
     return [doc.operations.length, rejected, intact, changes, document.body.dataset.log]
   })
-  expect(results).toEqual([1, true, true, [true, false, true, true, false],
-    '2/stroke/false 2/clear/true 2/undo/false 1/undo/true 2/load/false '])
+  expect(results).toEqual([1, true, true, [true, false, true, true, false, true, true, false],
+    '2/stroke/false 2/clear/true 2/undo/false 1/undo/true 2/redo/false 2/redo/true 2/load/false '])
   expect(await centerPixel(page)).toEqual([238, 68, 0, 255])
 })
 

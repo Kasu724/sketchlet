@@ -23,7 +23,7 @@ test('view controls are contiguous and reset both flips and rotation after drawi
   const bar = host(page).locator('.bar')
   await expect(bar.locator('hr')).toHaveCount(0)
   const order = await bar.locator('button').evaluateAll(all => all.map(el => el.dataset.id))
-  expect(order.slice(2, 10)).toEqual(['out', 'in', 'resetZoom', 'left', 'right', 'resetRotation', 'mirror', 'vertical'])
+  expect(order.slice(0, 11)).toEqual(['undo', 'redo', 'clear', 'out', 'in', 'resetZoom', 'left', 'right', 'resetRotation', 'mirror', 'vertical'])
   await button(page, 'Flip vertically').click()
   await button(page, 'Flip horizontally').click()
   await drag(page)

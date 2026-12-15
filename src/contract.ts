@@ -108,7 +108,7 @@ export interface ExportOptions {
 export interface ChangeDetail {
   version: 1 | 2 | 3 | 4 | 5
   empty: boolean
-  reason: 'stroke' | 'clear' | 'undo' | 'load'
+  reason: 'stroke' | 'clear' | 'undo' | 'redo' | 'load'
 }
 export interface SketchletCanvas extends HTMLElement {
   label: string
@@ -120,6 +120,7 @@ export interface SketchletCanvas extends HTMLElement {
   getDocument(): SketchDocument
   loadDocument(value: unknown): void
   undo(): boolean
+  redo(): boolean
   clear(): boolean
   setDisabled(disabled: boolean): void
   exportPng(options?: ExportOptions): Promise<Blob>

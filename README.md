@@ -43,7 +43,7 @@ Every `<sketchlet-canvas>` opens in Studio. See `/plain.html` on the local Vite 
 - Drag the inner edge of a dock to change its width. Drag the divider between two panels to adjust their heights. Switching tabs keeps the panels in place. Each tab scrolls independently when its content overflows. Floating panes have four resize edges and a bottom-right corner grip. The brush size grid wraps with the pane. Shortening the Color panel shrinks the wheel down to 155 px before the panel scrolls.
 - On desktop, drag the middle of the bar above the tools to float them or dock them beside either side of the drawing area. Drag the tool strip's inner edge to make room for multiple columns. In a wide strip, insert tools to the left or right of an icon.
 - Drag a vertical toolbar icon above or below another tool. A thin line inserts it in that group. The thicker line on a separator or beyond the first or last tool creates a separate group. On a scrollable touch toolbar, hold a tool briefly before dragging. With a tool focused, use Alt + ↑/↓ to move it or Alt + Shift + ↑/↓ to create a group.
-- Reset panels restores the initial layout and tool order. On narrow screens, select a drawing tool to open its subtools, or choose the color, size or settings icon. Collapse the pane with its double arrows to return to the drawing.
+- Reset panels restores the initial layout and tool order. On narrow screens, select Pen, Eraser, Fill or Line and shape to open the pane. Use the tabs to reach Color, Sub Tool, Tool Property and Brush Size. Collapse the pane with its double arrows to return to the drawing.
 
 ### Brush presets
 
@@ -110,7 +110,7 @@ Changing tools, disabling drawing or disconnecting the widget discards unfinishe
 
 ### Studio shortcuts
 
-Focus the drawing canvas first. Use Command in place of Ctrl on Mac. Zoom, pan, rotation and flipping affect the view only. Downloaded images retain the original orientation and dimensions.
+Click the sheet or its surrounding gray area to focus the canvas. Pan, zoom and rotation can start anywhere in that area. Drawing, erasing, filling and sampling colors must start on the sheet. Use Command in place of Ctrl on Mac. Zoom, pan, rotation and flipping affect the view only. Downloaded images retain the original orientation and dimensions.
 
 | Action | Keys |
 | --- | --- |
@@ -119,13 +119,14 @@ Focus the drawing canvas first. Use Command in place of Ctrl on Mac. Zoom, pan, 
 | Fill | G |
 | Pan, zoom, rotate | H, Z, R. Drag horizontally to zoom or rotate. Right zooms in, left zooms out. |
 | Reset zoom or rotation | Use the button next to the corresponding controls. Each preserves flips and the other setting. |
-| Temporary pan or color sample | Hold Space and drag, or Alt-click to sample |
+| Temporary pan or color sample | Hold Space and drag or drag with the middle mouse button. Alt-click to sample. |
 | Zoom in, zoom out, reset view | Ctrl +, Ctrl −, Ctrl 0 or Escape to reset |
 | Rotate by 15° | Comma or period |
 | Mirror horizontally or vertically | M or Shift M |
 | Decrease or increase brush size | [ or ] |
 | Swap foreground and secondary colors | X |
-| Undo a stroke or clear | Ctrl Z |
+| Undo a stroke, fill, figure or clear | Ctrl Z |
+| Redo the last undone edit | Ctrl Shift Z or Ctrl Y |
 | Open the shortcut guide | ? |
 
 ### Import a brush
@@ -203,9 +204,9 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 
 - `setDisabled(boolean)` locks or unlocks user controls and drawing. Host methods still work. Locking or disconnecting completes any active stroke. Reattaching the same instance retains state.
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
-- `undo(): boolean` removes the last stroke or clear. `clear(): boolean` adds an undoable boundary. Both return false for a no-op. When either finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
+- `undo(): boolean` reverses one operation. `redo(): boolean` restores it. `clear(): boolean` adds an undoable boundary. These methods return false for a no-op. A new edit or a successful document load discards pending redos. The redo stack stays in memory and is excluded from snapshots. When undo or clear finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
-- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4 | 5, reason: 'stroke' | 'undo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means no pen or fill operations since the last clear, independent of how much ink was erased.
+- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, redo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4 | 5, reason: 'stroke' | 'undo' | 'redo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means no pen or fill operations since the last clear, independent of how much ink was erased.
 
 ### Export a saved document
 
@@ -280,7 +281,7 @@ This reader loads versions 1–5. Sketchlet writes the earliest version that can
 
 Minimum targets are Chrome and Edge 105, Android Chrome 105, Firefox 110, Safari and iOS Safari 16.4. These are design targets for native custom elements, Pointer Events, ResizeObserver and modern CSS. Coalesced events are optional. Browser automation covers current Playwright Chromium, Firefox and WebKit engines. Real mobile and pen hardware require separate checks.
 
-Toolbar actions and settings support the keyboard. Moving panes and adjusting their height requires a pointer. Ctrl/Cmd+Z is scoped to the focused canvas. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
+Toolbar actions and settings support the keyboard. Moving panes and adjusting their height requires a pointer. Undo and redo shortcuts apply only while the canvas has focus. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
 
 ## License
 

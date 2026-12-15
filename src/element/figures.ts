@@ -237,7 +237,7 @@ export function figureTools(
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     viewport.addEventListener(type, event => { if (pointer === event.pointerId) cancel() })
   }
-  viewport.addEventListener('dblclick', () => { if (multi() && nodes.length) finishMulti() })
+  viewport.addEventListener('dblclick', event => { if (event.target === canvas && multi() && nodes.length) finishMulti() })
   viewport.addEventListener('keydown', event => {
     if (!nodes.length || event.target !== canvas) return
     if (event.key === 'Escape') cancel()

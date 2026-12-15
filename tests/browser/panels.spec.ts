@@ -29,6 +29,7 @@ test.beforeEach(async ({ page }) => {
 
 test('shows the tab boundary and inserts on either side, including within a group', async ({ page }) => {
   const subTool = tab(page, 'Sub Tool')
+  expect(await subTool.evaluate(tab => getComputedStyle(tab, '::before').content)).toBe('none')
   const { x, y, width, height } = await box(subTool)
   await startDrag(page, 'Color')
   await page.mouse.move(x + width * .75, y + height / 2)

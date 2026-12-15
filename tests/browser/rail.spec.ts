@@ -56,8 +56,7 @@ test('rail drags make sections at dividers and ends, and discard empty sections'
   const initial = await order(page)
   expect(initial).toEqual([
     'zoom', 'hand', 'rotate', '|',
-    'pen', 'eraser', 'picker', 'fill', 'figure', '|',
-    'settings', 'size', 'color',
+    'pen', 'eraser', 'picker', 'fill', 'figure',
   ])
   const dividers = rail(page).locator('hr')
   const withoutZoom = initial.slice(1)
@@ -85,7 +84,7 @@ test('rail drags make sections at dividers and ends, and discard empty sections'
   expect(await order(page)).toEqual(['zoom', '|', ...withoutZoom])
 
   await hold(page, 'zoom')
-  await move(page, tool(page, 'color'), 37)
+  await move(page, tool(page, 'figure'), 37)
   await expect(indicator(page)).toHaveAttribute('data-section', '')
   await page.mouse.up()
   expect(await order(page)).toEqual([...withoutZoom, '|', 'zoom'])

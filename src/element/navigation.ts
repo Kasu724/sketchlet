@@ -31,7 +31,6 @@ export class Navigation {
       if (event.code === 'Space' && this.#space) this.#temporary(false)
     })
     canvas.addEventListener('blur', () => this.#temporary(false))
-    canvas.addEventListener('pointerdown', event => this.#down(event), true)
     canvas.addEventListener('pointermove', event => {
       const drag = this.#drag
       if (!drag || drag.id !== event.pointerId) return
@@ -50,6 +49,13 @@ export class Navigation {
         if (this.#drag?.id === event.pointerId) this.#endDrag()
       })
     }
+  }
+
+  bindViewport(viewport: HTMLElement) {
+    // Navigation can start on either surface. Only the sheet receives drawing input.
+    // Give touch hit testing a target here so nearby resize handles don't steal taps.
+    viewport.tabIndex = -1
+    viewport.addEventListener('pointerdown', event => this.#down(event), true)
   }
 
   get mode(): Mode { return this.#space ? 'hand' : this.auxiliary ?? this.host.tool }
@@ -77,6 +83,9 @@ export class Navigation {
   cursor() {
     this.canvas.style.cursor = this.host.disabled ? 'default'
       : this.#drag?.mode === 'hand' ? 'grabbing' : cursors[this.mode]
+    const viewport = this.canvas.parentElement
+    if (viewport) viewport.style.cursor = this.#drag || ['hand', 'rotate', 'zoom'].includes(this.mode)
+      ? this.canvas.style.cursor : 'default'
   }
 
   select(mode: Mode) {
@@ -154,13 +163,24 @@ export class Navigation {
     }
   }
 
+  #onSheet(event: PointerEvent) {
+    if (event.target !== this.canvas) return false
+    // Browsers can retarget a nearby touch to the sheet even when it landed on the mat.
+    if (event.pointerType !== 'touch') return true
+    const bounds = this.bounds()
+    const [x, y] = bounds.local(event.clientX, event.clientY)
+    return x >= 0 && x < bounds.width && y >= 0 && y < bounds.height
+  }
+
   #down(event: PointerEvent) {
     if (!event.isPrimary || this.host.disabled || event.button > 1) return
     const mode = event.button === 1 ? 'hand' : event.altKey ? 'picker' : this.mode
-    if (mode === 'pen' || mode === 'eraser' || mode === 'figure' || mode === 'fill') return
+    const onSheet = this.#onSheet(event)
+    const navigating = mode === 'hand' || mode === 'rotate' || mode === 'zoom'
+    if (onSheet && !navigating && mode !== 'picker') return
     event.preventDefault()
     this.canvas.focus({ preventScroll: true })
-    if (mode === 'picker') {
+    if (onSheet && mode === 'picker') {
       const bounds = this.bounds()
       const [x, y] = bounds.local(event.clientX, event.clientY)
       const context = this.canvas.getContext('2d')
@@ -170,7 +190,7 @@ export class Navigation {
       const toHex = (n: number) => Math.round(255 + (n - 255) * pixel[3] / 255).toString(16).padStart(2, '0')
       this.host.color = '#' + toHex(pixel[0]) + toHex(pixel[1]) + toHex(pixel[2])
       if (!event.altKey) this.select('pen')
-    } else {
+    } else if (navigating) {
       this.#drag = { id: event.pointerId, mode, angle: this.angle, zoom: this.zoom,
         x: event.clientX - (mode === 'hand' ? this.x : 0), y: event.clientY - this.y }
       try { this.canvas.setPointerCapture(event.pointerId) } catch { this.#endDrag() }

@@ -129,11 +129,12 @@ test('spray, texture, dual tips, jitter, motion, taper and watercolor replay ide
     const ink = alpha.some((value, i) => i%4 === 3 && value > 0)
     el.undo()
     const empty = el.getDocument().version
+    const redrawn = el.redo() && first === snapshot()
     el.loadDocument(JSON.parse(JSON.stringify(doc)))
     const replay = await exported()
-    return [ink, empty, first === snapshot(), image.length === replay.length && image.every((byte,i) => byte === replay[i])]
+    return [ink, empty, redrawn, first === snapshot(), image.length === replay.length && image.every((byte,i) => byte === replay[i])]
   })
-  expect(result).toEqual([true,1,true,true])
+  expect(result).toEqual([true,1,true,true,true])
 })
 
 test('imports CSP settings into editable controls and records them on the next stroke', async ({ page }, info) => {
@@ -198,7 +199,8 @@ test('PNG tips can be added, ordered, reused as texture and reset independently 
 
 test('narrow hosts can edit every category and locking closes the floating window', async ({ page }) => {
   await page.setViewportSize({ width:360, height:670 })
-  await host(page).getByRole('button', { name:'Brush settings' }).click()
+  await host(page).getByRole('button', { name: 'Pen', exact: true }).click()
+  await host(page).getByRole('tab', { name: 'Tool Property' }).click()
   await prop(page).getByRole('button', { name:'Sub Tool Detail' }).click()
   const win = editor(page)
   const categories = win.locator('nav button')
