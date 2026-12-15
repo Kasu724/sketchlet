@@ -2,6 +2,7 @@ import type { SketchletCanvas } from '../contract.js'
 import type { Drawing } from '../core/drawing.js'
 import { maxLayers } from '../core/layers.js'
 import { corners, type Quad } from '../core/region.js'
+import { projectSelection } from '../core/warp.js'
 import type { Navigation } from './navigation.js'
 import { selectionStyles, selectionTools } from './selection-tool.js'
 import { transformStyles, transformTool } from './transform.js'
@@ -24,7 +25,7 @@ export const selectionUIStyles = selectionStyles + transformStyles + `
 .selection-launcher svg { width:18px; height:18px; stroke-width:1.55 }
 .selection-launcher button:first-child path:first-child { stroke-dasharray:2 3 }
 .selection-launcher button:nth-child(4) svg { stroke-dasharray:2 2 }
-.viewport[data-transform] .selection-launcher, .viewport[data-transform] .selection-overlay { display:none }
+.viewport[data-transform] .selection-launcher { display:none }
 .transform-prompt { width:min(290px, 95%); padding:14px; border-radius:3px; box-shadow:0 6px 28px #0005 }
 .transform-prompt p { display:flex; align-items:center; gap:12px; margin:0 0 15px; font-size:13px; color:inherit }
 .transform-prompt p::before { content:'?'; font-weight:bold; font-size:19px; text-align:center;
@@ -59,6 +60,7 @@ export function selectionUI(host: SketchletCanvas, nav: Navigation, canvas: HTML
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0
         drawing.previewTransform(next)
+        if (drawing.selectionBounds) tools.preview(projectSelection(drawing.selectionBounds, next))
         refresh()
       })
     },

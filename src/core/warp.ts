@@ -1,5 +1,5 @@
 import { surface } from '../contract.js'
-import type { Box, Quad } from './region.js'
+import type { Box, Point, Quad } from './region.js'
 import { resizeCanvas } from './render.js'
 
 interface Projection {
@@ -78,6 +78,21 @@ function mapping(box: Box, [first, second, third, fourth]: Quad): Mapping | unde
     && Math.abs(c) <= tolerance && Math.abs(d - box.height) <= tolerance
     ? [x - box.x, y - box.y] satisfies [number, number] : undefined
   return { a, b, c, d, g, h, uX, uY, vX, vY, wX, wY, translation }
+}
+
+// Project the contour with the same homography used to resample its pixels.
+export function projectSelection(box: Box, quad: Quad) {
+  const map = mapping(box, quad)
+  return ([x, y]: Point): Point => {
+    if (!map) return [x, y]
+    const u = (x - box.x) / box.width
+    const v = (y - box.y) / box.height
+    const w = 1 + map.g * u + map.h * v
+    return [
+      quad[0][0] + (map.a * u + map.c * v) / w,
+      quad[0][1] + (map.b * u + map.d * v) / w,
+    ]
+  }
 }
 
 function clippedBounds(left: number, top: number, right: number, bottom: number, fit: Projection): Box {
@@ -225,13 +240,17 @@ function selectionPlane(
 
 function drawPerspective(
   output: CanvasRenderingContext2D, selected: CanvasRenderingContext2D, crop: Box,
-  box: Box, quad: Quad, fit: Projection, map: Mapping,
+  box: Box, quad: Quad, fit: Projection, map: Mapping, preview: boolean,
 ): void {
   const target = targetBounds(quad, fit)
   if (target.width <= 0 || target.height <= 0) return
-  const layer = drawingPlane(output.canvas, target.width, target.height)
+  // Bound CPU resampling during a drag. Commits and exports always use all pixels.
+  const ratio = preview ? Math.min(1, Math.sqrt(480000 / (target.width * target.height))) : 1
+  const columns = Math.ceil(target.width * ratio), rows = Math.ceil(target.height * ratio)
+  const stepX = target.width / columns, stepY = target.height / rows
+  const layer = drawingPlane(output.canvas, columns, rows)
   const data = selected.getImageData(0, 0, crop.width, crop.height).data
-  const image = layer.createImageData(target.width, target.height)
+  const image = layer.createImageData(columns, rows)
   const { uX, uY, vX, vY, wX, wY } = map
   const originX = fit.x + quad[0][0] * fit.scale
   const originY = fit.y + quad[0][1] * fit.scale
@@ -240,13 +259,13 @@ function drawPerspective(
   const width = box.width * fit.scale
   const height = box.height * fit.scale
   let offset = 0
-  for (let y = 0; y < target.height; y++) {
-    const dy = target.y + y + 0.5 - originY
+  for (let y = 0; y < rows; y++) {
+    const dy = target.y + (y + 0.5) * stepY - originY
     const uBase = uY * dy
     const vBase = vY * dy
     const wBase = fit.scale + wY * dy
-    for (let x = 0; x < target.width; x++, offset += 4) {
-      const dx = target.x + x + 0.5 - originX
+    for (let x = 0; x < columns; x++, offset += 4) {
+      const dx = target.x + (x + 0.5) * stepX - originX
       const w = wBase + wX * dx
       if (w <= 0) continue
       const u = (uBase + uX * dx) / w
@@ -281,11 +300,11 @@ function drawPerspective(
   for (const [x, y] of quad) output.lineTo(fit.x + x * fit.scale, fit.y + y * fit.scale)
   output.closePath()
   output.clip()
-  output.drawImage(layer.canvas, target.x, target.y)
+  output.drawImage(layer.canvas, target.x, target.y, target.width, target.height)
   resizeCanvas(layer.canvas, 0, 0)
 }
 
-export function warp(source: HTMLCanvasElement, mask: Uint8Array, box: Box, quad: Quad): HTMLCanvasElement {
+export function warp(source: HTMLCanvasElement, mask: Uint8Array, box: Box, quad: Quad, preview = false): HTMLCanvasElement {
   const { width, height } = source
   const output = drawingPlane(source, width, height)
   if (!width || !height) return output.canvas
@@ -326,7 +345,7 @@ export function warp(source: HTMLCanvasElement, mask: Uint8Array, box: Box, quad
       fit.y + quad[0][1] * scale - b * x - d * y)
     output.drawImage(selected.canvas, crop.x, crop.y)
   } else {
-    drawPerspective(output, selected, crop, box, quad, fit, map)
+    drawPerspective(output, selected, crop, box, quad, fit, map, preview)
   }
   output.restore()
   resizeCanvas(selected.canvas, 0, 0)

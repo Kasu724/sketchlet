@@ -62,7 +62,7 @@ export class Compositor {
 
   transform(stack: LayerStack, mask: Uint8Array, box: Box, quad: Quad) {
     if (!this.#planes) this.replay(stack, undefined, false, false, true)
-    const result = warp(this.#planes!.active.canvas, mask, box, quad)
+    const result = warp(this.#planes!.active.canvas, mask, box, quad, true)
     this.present(false, this.#opacity, result)
     resizeCanvas(result, 0, 0)
   }

@@ -65,7 +65,7 @@ function maskFromPath(document: Document, path: string, antialias: boolean,
 
 // Trace closed contours, including holes. Each directed edge keeps selected pixels on its right.
 // Merge consecutive edges so large selections stay cheap to animate and reposition.
-export function outlinePath(mask: Uint8Array, threshold = 128): string {
+export function outlinePath(mask: Uint8Array, contours?: Point[][], threshold = 128): string {
   const stride = width + 1
   const edges = new Uint8Array(stride * (height + 1))
   const starts: number[] = []
@@ -86,13 +86,15 @@ export function outlinePath(mask: Uint8Array, threshold = 128): string {
       if (!x || mask[pixel - 1] < threshold) mark(vertex + stride, 3)
     }
   }
-  if (!starts.length && covered && threshold > 1) return outlinePath(mask, 1)
+  if (!starts.length && covered && threshold > 1) return outlinePath(mask, contours, 1)
   const step = [1, stride, -1, -stride]
   const path: string[] = []
   for (const start of starts) {
     while (edges[start]) {
       let vertex = start
       let direction = 31 - Math.clz32(edges[start] & -edges[start])
+      const contour: Point[] = [[start % stride, Math.floor(start / stride)]]
+      contours?.push(contour)
       path.push('M' + start % stride + ' ' + Math.floor(start / stride))
       do {
         edges[vertex] &= ~(1 << direction)
@@ -100,7 +102,10 @@ export function outlinePath(mask: Uint8Array, threshold = 128): string {
         if (vertex === start) break
         const right = (direction + 1) % 4
         const next = edges[vertex] & (1 << right) ? right : edges[vertex] & (1 << direction) ? direction : (direction + 3) % 4
-        if (next !== direction) path.push(direction % 2 ? 'V' + Math.floor(vertex / stride) : 'H' + vertex % stride)
+        if (next !== direction) {
+          contour.push([vertex % stride, Math.floor(vertex / stride)])
+          path.push(direction % 2 ? 'V' + Math.floor(vertex / stride) : 'H' + vertex % stride)
+        }
         direction = next
       } while (edges[vertex])
       path.push('Z')
@@ -180,6 +185,15 @@ export function selectionTools(host: SketchletCanvas, nav: Navigation, canvas: H
   let constrained = false
   let mask: Uint8Array | undefined
   let outline = ''
+  const contours: Point[][] = []
+  let projecting = false
+
+  function preview(project?: (point: Point) => Point) {
+    projecting = !!project
+    const path = project ? contours.map(points => 'M' + points.map(p => project(p).join(' ')).join('L') + 'Z').join('') : outline
+    edge.setAttribute('d', path)
+    ants.setAttribute('d', path)
+  }
   let moving = false
 
   const active = () => !host.disabled && nav.mode === 'selection' && !actions.busy()
@@ -268,12 +282,16 @@ export function selectionTools(host: SketchletCanvas, nav: Navigation, canvas: H
     content.hidden = properties.hidden = !shown
     const busy = actions.busy()
     if ((!shown || busy || host.disabled) && (pointer || nodes.length)) cancel()
-    const current = busy ? undefined : actions.get()
+    const current = actions.get()
     if (current !== mask) {
       mask = current
-      outline = mask ? outlinePath(mask) : ''
-      edge.setAttribute('d', outline)
-      ants.setAttribute('d', outline)
+      contours.length = 0
+      outline = mask ? outlinePath(mask, contours) : ''
+      preview()
+    } else if (!busy && projecting) preview()
+    if (!mask && !shown && !nodes.length) {
+      svg.setAttribute('hidden', '')
+      return
     }
     const [x, y] = nav.project([0, 0])
     const right = nav.project([1, 0])
@@ -389,5 +407,5 @@ export function selectionTools(host: SketchletCanvas, nav: Navigation, canvas: H
   })
 
   select('Lasso')
-  return { content, properties, get name() { return selected }, sync, cancel }
+  return { content, properties, get name() { return selected }, sync, cancel, preview }
 }
