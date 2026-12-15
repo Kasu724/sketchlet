@@ -116,3 +116,39 @@ test('only the part of the thin plus beyond the paper turns white, without a hal
     expect(inside).toEqual([255, 0, 255])
   }
 })
+
+test('round pen and eraser outlines switch to a single white stroke on the mat', async ({ page }) => {
+  await page.goto('/')
+  await button(page, 'Zoom out').click()
+  const paper = (await sheet(page).boundingBox())!
+  const y = Math.round(paper.y + paper.height / 2)
+  // A 41 CSS px tip puts both horizontal extrema at pixel centers.
+  const size = 41 * 1200 / paper.width
+  await host(page).evaluate((el: SketchletCanvas, value) => {
+    el.penSize = el.eraserSize = value
+  }, size)
+
+  for (const tool of ['Pen', 'Eraser']) {
+    await button(page, tool).click()
+    for (const side of ['left', 'right']) {
+      const x = Math.round(side === 'left' ? paper.x : paper.x + paper.width)
+      await page.mouse.move(x, y)
+      await expect(cursor(page)).toHaveAttribute('data-shape', 'round')
+      const image = await page.screenshot({ clip: { x: x - 25, y, width: 50, height: 1 }, scale: 'css' })
+      const edges = await page.evaluate(async png => {
+        const icon = new Image()
+        icon.src = 'data:image/png;base64,' + png
+        await icon.decode()
+        const ctx = document.createElement('canvas').getContext('2d')!
+        ctx.drawImage(icon, 0, 0)
+        return [4, 45].map(x => Array.from(ctx.getImageData(x - 1, 0, 3, 1).data).filter((_, i) => i % 4 === 0))
+      }, image.toString('base64'))
+      const [outside, inside] = side === 'left' ? edges : edges.reverse()
+      const location = `${tool} at the ${side} paper edge`
+      expect(outside[1], location).toBeGreaterThan(215)
+      expect(Math.max(outside[0], outside[2]), location).toBeLessThan(115)
+      expect(inside[1], location).toBeLessThan(70)
+      expect(Math.min(inside[0], inside[2]), location).toBeGreaterThan(185)
+    }
+  }
+})

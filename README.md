@@ -155,7 +155,7 @@ Click the sheet or its surrounding gray area to focus the canvas. Pan, zoom and 
 
 Drag either scrollbar to pan, click the track to move a page, or focus a scrollbar and use the arrow keys, Page Up, Page Down, Home or End. Once the canvas has focus, the wheel pans vertically and Shift + wheel pans horizontally. Ctrl + wheel and the zoom shortcuts keep the point under the pointer in place until you reach the pan limits. A zoom drag anchors at its start. The toolbar buttons zoom around the center of the view.
 
-The pen and eraser cursor shows the tip's nominal outline at the current zoom, including the angle and visible contours of imported masks. It switches to a thin crosshair when the on-screen diameter rounds to fewer than five CSS pixels. Rectangle, Ellipse and Polyline selection use that crosshair at every zoom. The part of the crosshair beyond the paper turns white. Lasso uses the loop icon with its tail at the pointer. Screen-size brushes keep a fixed on-screen diameter within the brush size limits.
+The pen and eraser cursor shows the tip's nominal outline at the current zoom, including the angle and visible contours of imported masks. It switches to a thin crosshair when the on-screen diameter rounds to fewer than five CSS pixels. Rectangle, Ellipse and Polyline selection use that crosshair at every zoom. The parts of the tip outline or crosshair beyond the paper turn white without gaining a border. Lasso uses the loop icon with its tail at the pointer. Screen-size brushes keep a fixed on-screen diameter within the brush size limits.
 
 | Action | Keys |
 | --- | --- |

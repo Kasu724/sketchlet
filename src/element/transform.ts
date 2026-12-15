@@ -9,7 +9,7 @@ const rotateCursor = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2
 export const transformStyles = `
 .viewport[data-transform] { cursor:var(--transform-cursor, move)!important }
 .viewport[data-transform] > canvas { cursor:inherit!important }
-.viewport[data-transform] > :is(.brush-cursor,.cursor-center,.cursor-mat) { display:none!important }
+.viewport[data-transform] > :is(.brush-cursor,.cursor-mat) { display:none!important }
 .transform-overlay { position:absolute; inset:0; width:100%; height:100%; overflow:visible; z-index:2; pointer-events:none }
 .transform-overlay .backline, .transform-overlay .outline { fill:none; stroke-width:2.5px; stroke:#fff }
 .transform-overlay .outline { stroke-width:1px; stroke:#373940 }

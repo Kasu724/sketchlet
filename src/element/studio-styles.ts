@@ -39,11 +39,11 @@ footer { font-size:11px; padding:4px 11px; gap:8px; border-top:1px solid var(--l
 canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio:4 / 3; background:var(--sketchlet-surface, white);
   box-shadow:0 1px 7px #0007; touch-action:none }
 .viewport > canvas:focus { outline:none }
-.brush-cursor, .cursor-center, .cursor-mat { position:absolute; left:0; top:0; display:none; width:1px; height:1px; overflow:visible;
-  pointer-events:none; stroke:#141518; stroke-width:1px; stroke-linecap:round; z-index:2 }
-.brush-cursor[data-shape=crosshair] > path:first-child { display:none }
-.brush-cursor[data-shape=crosshair], .cursor-center { stroke:white; mix-blend-mode:difference }
-.cursor-mat { width:100%; height:100%; stroke:white }
+.brush-cursor, .cursor-mat { position:absolute; inset:0; display:none; width:100%; height:100%;
+  pointer-events:none; stroke:white; stroke-width:1px; stroke-linecap:round; z-index:2 }
+.brush-cursor { mix-blend-mode:difference }
+.brush-cursor[data-shape=lasso] { clip-path:none!important; mix-blend-mode:normal; stroke:#141518 }
+.cursor-mat[data-shape=lasso] { clip-path:none!important; stroke-width:2.4px; opacity:.8 }
 .notice { position:absolute; top:14px; padding:6px 14px; background:#202127ed; border-radius:4px; pointer-events:none }
 .dock, .floating { flex:none; background:var(--base) }
 .dock:empty { display:none }
