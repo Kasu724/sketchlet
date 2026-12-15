@@ -219,6 +219,30 @@ export class Navigation {
     this.resize()
   }
 
+  adjust(setting: 'zoom' | 'angle', value: number) {
+    if (!Number.isFinite(value) || this.host.disabled || this.#drag) return
+    this.finish()
+    if (this.host.disabled) return
+    if (setting === 'zoom') this.#zoom(value)
+    else this.angle = Math.round(value) % 360
+    this.#apply()
+    this.resize()
+  }
+
+  centerOn(x: number, y: number) {
+    if (this.host.disabled || this.#drag) return
+    this.finish()
+    if (this.host.disabled) return
+    const { width, height } = this.bounds()
+    const radians = this.angle * Math.PI / 180
+    const cos = Math.cos(radians), sin = Math.sin(radians)
+    const dx = (x - .5) * width * (this.mirror ? -1 : 1)
+    const dy = (y - .5) * height * (this.vertical ? -1 : 1)
+    this.x = dy * sin - dx * cos
+    this.y = -dx * sin - dy * cos
+    this.#apply()
+  }
+
   #apply() {
     const parent = this.canvas.parentElement!
     const width = parent.clientWidth, height = parent.clientHeight
