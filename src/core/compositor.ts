@@ -1,3 +1,5 @@
+import type { Box, Quad } from './region.js'
+import { warp } from './warp.js'
 import type { LayerStack } from './layers.js'
 import type { PackedStroke } from './model.js'
 import { Renderer, resizeCanvas } from './render.js'
@@ -58,7 +60,14 @@ export class Compositor {
     this.present(false, stack.current.visible ? value : 0)
   }
 
-  present(commit = false, opacity = this.#opacity) {
+  transform(stack: LayerStack, mask: Uint8Array, box: Box, quad: Quad) {
+    if (!this.#planes) this.replay(stack, undefined, false, false, true)
+    const result = warp(this.#planes!.active.canvas, mask, box, quad)
+    this.present(false, this.#opacity, result)
+    resizeCanvas(result, 0, 0)
+  }
+
+  present(commit = false, opacity = this.#opacity, preview?: HTMLCanvasElement) {
     const planes = this.#planes
     const target = this.target
     if (planes) {
@@ -67,7 +76,7 @@ export class Compositor {
       target.globalCompositeOperation = 'source-over'
       target.clearRect(0, 0, target.canvas.width, target.canvas.height)
       blit(target, planes.below.canvas, 100)
-      blit(target, planes.active.canvas, opacity)
+      blit(target, preview ?? planes.active.canvas, opacity)
       blit(target, planes.above.canvas, 100)
       target.restore()
     }

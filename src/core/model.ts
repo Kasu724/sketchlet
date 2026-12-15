@@ -1,5 +1,5 @@
 import { detailDefaults, maxOperations, maxSamples, sizes, surface } from '../contract.js'
-import type { AreaFill, BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
+import type { AreaFill, RegionEdit, BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
 import { cloneDetail, inRange, readDetail, readMotion } from './detail.js'
 import { LayerStack, readLayer } from './layers.js'
 import type { LayerChange } from '../contract.js'
@@ -74,6 +74,7 @@ export interface Brush {
 }
 
 export interface PackedStroke extends Brush {
+  clip?: Uint32Array
   layer?: number
   alphaLock?: true
   fill?: true
@@ -86,7 +87,8 @@ export interface PackedStroke extends Brush {
 }
 
 export type PackedFill = Omit<AreaFill, 'runs'> & { runs: Uint32Array; alphaLock?: true }
-export type Paint = PackedStroke | PackedFill
+export type PackedRegion = Omit<RegionEdit, 'runs'> & { runs: Uint32Array; alphaLock?: never }
+export type Paint = PackedStroke | PackedFill | PackedRegion
 export type PackedOperation = Paint | { type: 'clear'; layer?: number } | LayerChange
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -248,9 +250,14 @@ function readStroke(value: Record<string, unknown>, remainingSamples: number, ta
 function readArea(entry: Record<string, unknown>, remaining: number): PackedFill {
   const { runs, opacity } = entry
   const color = hexColor(entry.color)
-  if (!color || !inRange(opacity, 1, 100) || !Array.isArray(runs) || !runs.length || runs.length % 3) {
+  if (!color || !inRange(opacity, 1, 100)) {
     throw new TypeError('Invalid Sketchlet area fill')
   }
+  return { type: 'fill', color, opacity, runs: readRuns(runs, remaining) }
+}
+
+function readRuns(runs: unknown, remaining: number) {
+  if (!Array.isArray(runs) || !runs.length || runs.length % 3) throw new TypeError('Invalid Sketchlet coverage spans')
   if (runs.length / 3 > remaining) throw new RangeError('Sketchlet document exceeds the sample limit')
   const packed = new Uint32Array(runs.length)
   let next = 0
@@ -264,7 +271,18 @@ function readArea(entry: Record<string, unknown>, remaining: number): PackedFill
     packed[i + 2] = alpha
     next = start + length
   }
-  return { type: 'fill', color, opacity, runs: packed }
+  return packed
+}
+
+function readQuad(value: unknown): NonNullable<RegionEdit['quad']> {
+  if (!Array.isArray(value) || value.length !== 4) throw new TypeError('Invalid transform corners')
+  const point = (p: unknown): [number, number] => {
+    if (!Array.isArray(p) || p.length !== 2 || !inRange(p[0], -1e6, 1e6) || !inRange(p[1], -1e6, 1e6)) {
+      throw new TypeError('Invalid transform point')
+    }
+    return [p[0], p[1]]
+  }
+  return [point(value[0]), point(value[1]), point(value[2]), point(value[3])]
 }
 
 export function readDocument(value: unknown): {
@@ -278,7 +296,7 @@ export function readDocument(value: unknown): {
   advancedCount: number
   tips: TipBudget
 } {
-  if (!isRecord(value) || !inRange(value.version, 1, 6) || !Number.isInteger(value.version)
+  if (!isRecord(value) || !inRange(value.version, 1, 7) || !Number.isInteger(value.version)
     || value.width !== surface.width || value.height !== surface.height) {
     throw new TypeError('Invalid Sketchlet document version or dimensions')
   }
@@ -317,8 +335,17 @@ export function readDocument(value: unknown): {
     const entry: unknown = source[index]
     if (!isRecord(entry)) throw new TypeError('Invalid Sketchlet operation')
     switch (entry.type) {
+      case 'region': {
+        const { action, quad } = entry
+        if (value.version < 7 || (action !== 'transform' && action !== 'cut' && action !== 'copy' && action !== 'erase')
+          || (action !== 'transform' && quad !== undefined)) throw new TypeError('Invalid selection edit')
+        const runs = readRuns(entry.runs, maxSamples - sampleCount)
+        operations.push({ type: 'region', action, runs, ...(action === 'transform' && { quad: readQuad(quad) }) })
+        sampleCount += runs.length / 3
+        break
+      }
       case 'layer':
-        if (value.version !== 6) throw new TypeError('Layers require Sketchlet version 6')
+        if (value.version < 6) throw new TypeError('Layers require Sketchlet version 6')
         operations.push(readLayer(entry))
         break
       case 'stroke': {
@@ -326,6 +353,11 @@ export function readDocument(value: unknown): {
           throw new TypeError('Studio brushes require a Sketchlet version 2 document')
         }
         const stroke = readStroke(entry, maxSamples - sampleCount, table)
+        if (entry.clip !== undefined) {
+          if (value.version < 7) throw new TypeError('Selection clipping requires Sketchlet version 7')
+          stroke.clip = readRuns(entry.clip, maxSamples - sampleCount - stroke.used / 3)
+          sampleCount += stroke.clip.length / 3
+        }
         if (hasAdvancedStroke(stroke)) {
           if (value.version < 5) throw new TypeError('Advanced strokes require a Sketchlet version 5 document')
           advancedCount++
@@ -361,7 +393,7 @@ export function readDocument(value: unknown): {
     }
     const operation = operations[index]
     if (entry.layer !== undefined) {
-      if (operation.type === 'layer' || value.version !== 6 || typeof entry.layer !== 'number') throw new TypeError('Invalid Sketchlet layer reference')
+      if (operation.type === 'layer' || value.version < 6 || typeof entry.layer !== 'number') throw new TypeError('Invalid Sketchlet layer reference')
       operation.layer = entry.layer
     }
     if (!stack.apply(operation)) throw new TypeError('Invalid Sketchlet layer history')
@@ -371,7 +403,10 @@ export function readDocument(value: unknown): {
   if (value.version === 3 && !fillCount) throw new TypeError('Sketchlet version 3 requires a filled path')
   if (value.version === 4 && !areaCount) throw new TypeError('Sketchlet version 4 requires an area fill')
   if (value.version === 5 && !advancedCount) throw new TypeError('Sketchlet version 5 requires an advanced brush stroke')
-  if (value.version === 6) {
+  if (value.version === 7 && !operations.some(op => op.type === 'region' || (op.type === 'stroke' && op.clip))) {
+    throw new TypeError('Sketchlet version 7 requires a selection edit')
+  }
+  if (value.version === 6 || (value.version === 7 && (stack.edited || value.activeLayer !== undefined))) {
     if (!stack.edited || typeof value.activeLayer !== 'number' || !stack.marks.has(value.activeLayer)) throw new TypeError('Invalid active Sketchlet layer')
     stack.active = value.activeLayer
     penCount = Number(!stack.empty)
@@ -395,6 +430,8 @@ export class TipTable {
 
 export function snapshot(operation: PackedOperation, table: TipTable): Operation {
   if (operation.type === 'clear' || operation.type === 'layer') return { ...operation }
+  if (operation.type === 'region') return { ...operation, runs: Array.from(operation.runs),
+    ...(operation.quad && { quad: readQuad(operation.quad) }) }
   const layer = operation.layer ? { layer: operation.layer } : {}
   if (operation.type === 'fill') return { type: 'fill', ...layer, color: operation.color, opacity: operation.opacity, runs: Array.from(operation.runs) }
   const { tool, size, color, brush, samples, used, motion } = operation
@@ -404,6 +441,7 @@ export function snapshot(operation: PackedOperation, table: TipTable): Operation
   }
   const stroke = {
     type: 'stroke' as const, ...layer, tool, size, color, samples: points,
+    ...(operation.clip && { clip: Array.from(operation.clip) }),
     ...(operation.fill && { fill: true as const }),
     ...(motion && { motion: Array.from(motion.subarray(0, used)) }),
   }

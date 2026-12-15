@@ -1,9 +1,11 @@
+import { corners, maskBounds, packMask, unpackMask, type Box, type Quad } from './region.js'
+import { warpMask } from './warp.js'
 import { maxOperations, maxSamples, surface } from '../contract.js'
 import type { BrushMotion, ExportOptions, Sample, SketchDocument } from '../contract.js'
 import { correctStroke, usesMotion, writeLiveMotion } from './detail.js'
 import { readExportOptions, renderPng } from './export.js'
 import { hasAdvancedStroke, hexColor, readBrush, readDocument, snapshot, supportsPressure, TipBudget, TipTable, variesPressure, writeLiveSample } from './model.js'
-import type { Brush, PackedFill, PackedOperation, PackedStroke } from './model.js'
+import type { Brush, PackedRegion, PackedFill, PackedOperation, PackedStroke } from './model.js'
 import { Compositor } from './compositor.js'
 import { LayerStack, readLayer, type LayerEdit } from './layers.js'
 import { Renderer, resizeCanvas } from './render.js'
@@ -18,6 +20,92 @@ export class Drawing {
   #fillCount = 0
   #areaCount = 0
   #advancedCount = 0
+  #regionCount = 0
+  #selection?: Uint8Array
+  #bounds?: Box
+  #clip?: Uint32Array
+  #transform?: { mask: Uint8Array; box: Box; runs: Uint32Array; quad?: Quad }
+  #selectionGeneration = 0
+  readonly #transformedSelections = new WeakMap<PackedRegion, number>()
+
+  get selection() { return this.#selection }
+  get selectionBounds() { return this.#bounds }
+  select(mask?: Uint8Array) {
+    this.#selectionGeneration++
+    this.#setMask(mask)
+  }
+
+  #setMask(mask?: Uint8Array) {
+    this.#bounds = mask && maskBounds(mask)
+    this.#selection = this.#bounds ? mask : undefined
+    this.#clip = undefined
+  }
+
+  #selectionRuns() {
+    if (this.#selection) this.#clip ??= packMask(this.#selection, maxSamples)
+    return this.#clip
+  }
+
+  #remaining() {
+    return maxSamples - this.#sampleCount - (this.#active?.clip?.length ?? 0) / 3
+  }
+
+  get canTransform() {
+    return !this.#active && !this.full && (!!this.#selection || this.#stack.hasInk) &&
+      this.#stack.writable && !this.#stack.current.alphaLock
+  }
+
+  beginTransform() {
+    if (!this.canTransform || this.#transform) return
+    const mask = this.#selection ?? new Uint8Array(surface.width * surface.height).fill(255)
+    const box = this.#bounds ?? { x: 0, y: 0, ...surface }
+    const runs = this.#selectionRuns() ?? packMask(mask, this.#remaining())
+    if (!runs || runs.length / 3 > this.#remaining()) return
+    this.#transform = { mask, box, runs }
+    return box
+  }
+
+  previewTransform(quad: Quad) {
+    const t = this.#transform
+    if (!t) return
+    t.quad = quad
+    if (this.#stack.hasInk) this.#renderer?.transform(this.#stack, t.mask, t.box, quad)
+  }
+
+  finishTransform(quad?: Quad) {
+    const t = this.#transform
+    if (!t) return false
+    this.#transform = undefined
+    if (quad && quad.every(p => p.every(n => Number.isFinite(n) && Math.abs(n) <= 1e6)) &&
+      corners(t.box).some(([x, y], i) => x !== quad[i][0] || y !== quad[i][1])) {
+      const operation: PackedRegion = { type: 'region', action: 'transform', runs: t.runs, quad }
+      const changed = this.#stack.hasInk && this.#region(operation)
+      if (this.#selection && (changed || !this.#stack.hasInk)) {
+        this.#transformedSelections.set(operation, this.#selectionGeneration)
+        this.#setMask(warpMask(t.mask, t.box, quad))
+      }
+      if (changed) return true
+    }
+    this.#renderer?.present()
+    return false
+  }
+
+  editSelection(action: 'erase' | 'cut' | 'copy', outside = false) {
+    if (!this.#selection || this.#transform) return false
+    const runs = outside ? packMask(this.#selection.map(a => 255 - a), this.#remaining()) : this.#selectionRuns()
+    return !!runs && this.#region({ type: 'region', action, runs })
+  }
+
+  #region(edit: PackedRegion) {
+    if (this.#active || this.full || edit.runs.length / 3 > this.#remaining()) return false
+    if (this.#stack.active !== 1) edit.layer = this.#stack.active
+    if (!this.#stack.apply(edit)) return false
+    this.#redoStack.length = 0
+    this.#operations.push(edit)
+    this.#count(edit, 1)
+    this.#renderer?.replay(this.#stack)
+    return true
+  }
   #tips = new TipBudget()
   #active?: PackedStroke
   #minPressure = 0
@@ -35,7 +123,7 @@ export class Drawing {
   get stack() { return this.#stack }
   preview(id: number) { return this.#renderer?.preview(id) ?? '' }
   previewOpacity(value?: number) {
-    if (!this.#active) this.#renderer?.previewOpacity(this.#stack, value)
+    if (!this.#active && !this.#transform) this.#renderer?.previewOpacity(this.#stack, value)
   }
 
   editLayer(edit: LayerEdit) {
@@ -62,6 +150,7 @@ export class Drawing {
   }
 
   get version(): SketchDocument['version'] {
+    if (this.#regionCount || this.#active?.clip) return 7
     if (this.#stack.edited) return 6
     if (this.#advancedCount || (this.#active && hasAdvancedStroke(this.#active))) return 5
     if (this.#areaCount) return 4
@@ -90,6 +179,7 @@ export class Drawing {
     if (width === this.canvas.width && height === this.canvas.height) return
     resizeCanvas(this.canvas, width, height)
     this.#renderer?.replay(this.#stack, this.#active, true, true)
+    if (this.#transform?.quad) this.previewTransform(this.#transform.quad)
   }
 
   begin(brush: Brush, sample: Sample, motion?: BrushMotion): boolean {
@@ -100,12 +190,15 @@ export class Drawing {
       return false
     }
 
+    const clip = this.#selectionRuns()
+    const remaining = this.#remaining() - (clip?.length ?? 0) / 3
+    if (this.#transform || remaining < 1 || (this.#selection && !clip)) return false
     const settings = readBrush(brush.tool, brush.size, brush.color, brush.brush)
     if (!settings || !this.#tips.addBrush(settings.brush)) return false
-    const samples = new Float32Array(Math.min(16, maxSamples - this.#sampleCount) * 3)
+    const samples = new Float32Array(Math.min(16, remaining) * 3)
     writeLiveSample(samples, 0, sample)
     this.#minPressure = this.#maxPressure = samples[2]
-    const stroke: PackedStroke = { type: 'stroke', ...this.#target(), ...settings, samples, used: 3, pressureSensitive: false }
+    const stroke: PackedStroke = { type: 'stroke', ...(clip && { clip }), ...this.#target(), ...settings, samples, used: 3, pressureSensitive: false }
     if (usesMotion(stroke.brush?.detail)) {
       stroke.motion = new Float32Array(samples.length)
       writeLiveMotion(stroke.motion, 0, motion)
@@ -125,6 +218,8 @@ export class Drawing {
   figure(points: Sample[], color: string, size: number, opacity: number, fill: boolean): boolean {
     if (!this.#stack.writable || (this.#stack.current.alphaLock && !this.#stack.hasInk) ||
       this.#active || this.full || this.#sampleCount + points.length > maxSamples || points.length < (fill ? 3 : 2)) return false
+    const clip = this.#selectionRuns()
+    if (this.#transform || (this.#selection && !clip) || points.length + (clip?.length ?? 0) / 3 > this.#remaining()) return false
     const settings = readBrush('pen', size, color, {
       opacity, flow: 100, hardness: 100, roundness: 100, spacing: 10, angle: 0, pressure: false,
     })
@@ -132,7 +227,7 @@ export class Drawing {
     const samples = new Float32Array(points.length * 3)
     points.forEach((point, i) => writeLiveSample(samples, i * 3, point))
     const stroke: PackedStroke = {
-      type: 'stroke', ...this.#target(), ...settings, samples, used: samples.length, pressureSensitive: false,
+      type: 'stroke', ...(clip && { clip }), ...this.#target(), ...settings, samples, used: samples.length, pressureSensitive: false,
       ...(fill && { fill: true }),
     }
     this.#renderer?.brush.complete(stroke)
@@ -161,17 +256,11 @@ export class Drawing {
     if (!this.#stack.writable || (this.#stack.current.alphaLock && !this.#stack.hasInk) ||
       this.#active || this.full || !hexColor(color) || !(opacity >= 1 && opacity <= 100)
       || mask.length !== surface.width * surface.height) return false
-    const runs: number[] = []
-    const limit = (maxSamples - this.#sampleCount) * 3
-    for (let i = 0; i < mask.length;) {
-      const start = i, alpha = mask[i++]
-      if (!alpha) continue
-      if (runs.length >= limit) return false
-      while (i % surface.width && mask[i] === alpha) i++
-      runs.push(start, i - start, alpha)
-    }
-    if (!runs.length) return false
-    const area: PackedFill = { type: 'fill', ...this.#target(), color, opacity, runs: new Uint32Array(runs) }
+    const selection = this.#selection
+    if (selection && selection !== mask) mask = mask.map((a, i) => Math.round(a * selection[i] / 255))
+    const runs = packMask(mask, this.#remaining())
+    if (!runs || this.#transform) return false
+    const area: PackedFill = { type: 'fill', ...this.#target(), color, opacity, runs }
     this.#renderer?.brush.area(area)
     this.#renderer?.present(true)
     this.#redoStack.length = 0
@@ -184,7 +273,7 @@ export class Drawing {
     if (!stroke) return false
     const offset = stroke.used
     const nextLength = offset + 3
-    const limit = (maxSamples - this.#sampleCount) * 3
+    const limit = this.#remaining() * 3
     if (nextLength > limit) return false
     if (nextLength > stroke.samples.length) {
       const expanded = new Float32Array(Math.min(limit, stroke.samples.length * 2))
@@ -239,6 +328,9 @@ export class Drawing {
     const removed = this.#operations.pop()
     if (!removed) return false
 
+    if (removed.type === 'region' && this.#transformedSelections.get(removed) === this.#selectionGeneration) {
+      this.#setMask(unpackMask(removed.runs))
+    }
     this.#count(removed, -1)
     if (removed.type === 'stroke') this.#tips.deleteBrush(removed.brush)
     this.#redoStack.push(removed)
@@ -257,6 +349,10 @@ export class Drawing {
 
     // Redo restores a suffix of the same bounded history. New edits discard it.
     this.#redoStack.pop()
+    if (operation.type === 'region' && operation.quad && this.#transformedSelections.get(operation) === this.#selectionGeneration) {
+      const mask = unpackMask(operation.runs)
+      this.#setMask(warpMask(mask, maskBounds(mask)!, operation.quad))
+    }
     this.#record(operation)
     this.#renderer?.replay(this.#stack)
     return true
@@ -278,6 +374,11 @@ export class Drawing {
   }
 
   #count(operation: PackedOperation, change: 1 | -1): void {
+    const runs = operation.type === 'region' ? operation.runs : operation.type === 'stroke' ? operation.clip : undefined
+    if (runs) {
+      this.#sampleCount += change * runs.length / 3
+      this.#regionCount += change
+    }
     if (operation.type === 'fill') {
       this.#sampleCount += change * operation.runs.length / 3
       this.#areaCount += change
@@ -301,6 +402,9 @@ export class Drawing {
   loadDocument(value: unknown): void {
     const { operations, sampleCount, stack, brushCount, fillCount, areaCount, advancedCount, tips } = readDocument(value)
     this.#redoStack.length = 0
+    this.select()
+    this.#transform = undefined
+    this.#regionCount = operations.filter(op => op.type === 'region' || (op.type === 'stroke' && op.clip)).length
     this.#operations = operations
     this.#sampleCount = sampleCount
     this.#stack = stack

@@ -83,6 +83,8 @@ export interface BrushPreset extends BrushSettings {
   size: number
 }
 export interface Stroke {
+  /** Optional selection coverage spans, in the same format as AreaFill.runs. */
+  clip?: number[]
   layer?: number
   /** Solid, closed pen path (version 3). */
   fill?: true
@@ -112,9 +114,17 @@ export type LayerChange = { type: 'layer'; id: number } & (
   { action: 'set'; key: 'name'; value: string } |
   { action: 'set'; key: 'opacity'; value: number }
 )
-export type Operation = Stroke | AreaFill | { type: 'clear'; layer?: number } | LayerChange
+export interface RegionEdit {
+  type: 'region'
+  layer?: number
+  action: 'erase' | 'cut' | 'copy' | 'transform'
+  runs: number[]
+  /** Destination corners in sheet pixels, clockwise from top left, for transforms. */
+  quad?: [[number, number], [number, number], [number, number], [number, number]]
+}
+export type Operation = Stroke | AreaFill | RegionEdit | { type: 'clear'; layer?: number } | LayerChange
 export interface SketchDocument {
-  version: 1 | 2 | 3 | 4 | 5 | 6
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7
   activeLayer?: number
   width: 1200
   height: 900

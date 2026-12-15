@@ -1,7 +1,9 @@
 import { surface } from '../contract.js'
 import type { BrushSettings, BrushTip } from '../contract.js'
 import { AdvancedStroke, brushDetail } from './advanced.js'
-import type { PackedFill, PackedOperation, PackedStroke } from './model.js'
+import type { PackedFill, PackedOperation, PackedRegion, PackedStroke } from './model.js'
+import { maskBounds, unpackMask } from './region.js'
+import { warp } from './warp.js'
 
 export function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
   // Shrink before expanding so the intermediate backing store stays within budget.
@@ -209,6 +211,7 @@ class StudioStroke {
 }
 
 export class Renderer {
+  #clipped = false
   #studio?: StudioStroke
   #advanced?: AdvancedStroke
   #stamp?: CanvasRenderingContext2D
@@ -246,6 +249,28 @@ export class Renderer {
       context.fillRect(0, 0, 256, 256)
     }
     return canvas
+  }
+
+  // Keep the stroke clip below the projection on the context stack. Brush
+  // compositing can switch to backing coordinates without losing the clip.
+  #clip(runs?: Uint32Array) {
+    if (!runs && !this.#clipped) return
+    const ctx = this.context
+    ctx.restore()
+    if (this.#clipped) ctx.restore()
+    this.#clipped = !!runs
+    if (runs) {
+      ctx.save()
+      const { scale, x, y } = projection(ctx.canvas)
+      ctx.setTransform(scale, 0, 0, scale, x, y)
+      ctx.beginPath()
+      for (let i = 0; i < runs.length; i += 3) {
+        if (runs[i + 2] >= 128) ctx.rect(runs[i] % surface.width, Math.floor(runs[i] / surface.width), runs[i + 1], 1)
+      }
+      ctx.clip()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+    }
+    project(ctx)
   }
 
   #start(stroke: PackedStroke, live: boolean): void {
@@ -341,6 +366,7 @@ export class Renderer {
   }
 
   start(stroke: PackedStroke): void {
+    this.#clip(stroke.clip)
     this.#start(stroke, true)
     this.#composite(stroke)
   }
@@ -351,6 +377,7 @@ export class Renderer {
   }
 
   finish(): void {
+    this.#clip()
     this.#advanced?.release()
     this.#advanced = undefined
     this.#studio = undefined
@@ -394,6 +421,7 @@ export class Renderer {
   }
 
   #stroke(stroke: PackedStroke, live = false): void {
+    this.#clip(stroke.clip)
     if (stroke.fill) {
       const { context } = this
       context.save()
@@ -414,6 +442,35 @@ export class Renderer {
     this.#composite(stroke)
   }
 
+  #region({ runs, action, quad }: PackedRegion) {
+    const ctx = this.context
+    if (!ctx.canvas.width || !ctx.canvas.height) return
+    if (quad) {
+      const mask = unpackMask(runs)
+      const result = warp(ctx.canvas, mask, maskBounds(mask)!, quad)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = 'copy'
+      ctx.drawImage(result, 0, 0)
+      ctx.restore()
+      resizeCanvas(result, 0, 0)
+      return
+    }
+    const layer = this.#newContext()!
+    resizeCanvas(layer.canvas, surface.width, surface.height)
+    for (let i = 0; i < runs.length; i += 3) {
+      layer.globalAlpha = runs[i + 2] / 255
+      layer.fillRect(runs[i] % surface.width, Math.floor(runs[i] / surface.width), runs[i + 1], 1)
+    }
+    ctx.save()
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = action === 'copy' ? 'destination-in' : 'destination-out'
+    ctx.drawImage(layer.canvas, 0, 0)
+    ctx.restore()
+    resizeCanvas(layer.canvas, 0, 0)
+  }
+
   replay(
     operations: readonly PackedOperation[], active?: PackedStroke, resized = false, continueActive = false,
   ): void {
@@ -430,7 +487,11 @@ export class Renderer {
     for (let index = start; index < operations.length; index++) {
       const operation = operations[index]
       if (operation.type === 'stroke') this.#stroke(operation)
-      else if (operation.type === 'fill') this.area(operation)
+      else {
+        this.#clip()
+        if (operation.type === 'fill') this.area(operation)
+        else if (operation.type === 'region') this.#region(operation)
+      }
     }
     if (active) this.#stroke(active, continueActive)
     if (!active || !continueActive) this.finish()

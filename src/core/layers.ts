@@ -52,7 +52,17 @@ export class LayerStack {
       if (!layer || layer.locked || !layer.visible) return false
       const items = this.marks.get(id)!
       this.active = id
-      if (op.type === 'clear') {
+      if (op.type === 'region') {
+        if (!items.length || (layer.alphaLock && op.action !== 'copy')) return false
+        if (op.action === 'copy' || op.action === 'cut') {
+          if (!this.apply({ type: 'layer', id, action: 'add' })) return false
+          // Share immutable paint records up to this point. Subsequent edits
+          // to either list cannot affect the other, even after a source clear.
+          this.current.name = (layer.name.slice(0, 59) + ' Copy')
+          this.marks.set(this.active, [...items, { ...op, action: 'copy' }])
+          if (op.action === 'cut') items.push(op)
+        } else items.push(op)
+      } else if (op.type === 'clear') {
         if (layer.alphaLock) return false
         items.length = 0
       } else {

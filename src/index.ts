@@ -4,7 +4,7 @@ import { readDocument } from './core/model.js'
 import { createElementClass } from './element/index.js'
 
 export type {
-  AreaFill, BrushDetail, BrushMotion, BrushPreset, BrushSettings, BrushTip, ChangeDetail, ExportOptions, LayerChange, Operation, Sample, SketchDocument, SketchletCanvas, Stroke, Tool,
+  AreaFill, BrushDetail, BrushMotion, BrushPreset, BrushSettings, BrushTip, ChangeDetail, ExportOptions, LayerChange, Operation, RegionEdit, Sample, SketchDocument, SketchletCanvas, Stroke, Tool,
 } from './contract.js'
 
 /** Export a saved sketch in the browser without creating a custom element. */
