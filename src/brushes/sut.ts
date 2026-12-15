@@ -439,8 +439,9 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
     const autoInterval = numeric(variant, 'brushautointervaltype', 0)
     // Sketchlet scales tip height. CSP's horizontal thickness scales width
     // instead, so exchange axes before applying the stored rotation.
+    const thickness = numeric(variant, 'brushthickness', 100)
     const horizontal = numeric(variant, 'brushverticalthicknes', 1) === 0 &&
-      (numeric(variant, 'brushthickness', 100) !== 100 || variant.has('brushthicknesseffector'))
+      (thickness !== 100 || variant.has('brushthicknesseffector'))
     const sprayAngle = numeric(variant, 'brushusespray', 0) ? numeric(variant, 'brushrotationinspray', 0) : 0
     const rotation = signedAngle(numeric(variant, 'brushrotation', 0)) - (horizontal ? 90 : 0) + signedAngle(sprayAngle)
     // CSP can store physical size units without a canvas resolution. Use its default 350 dpi.
@@ -451,14 +452,18 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
     if (unit) notes.add('Physical brush size was converted at 350 dpi.')
     if (autoInterval) notes.add('Automatic CSP brush spacing is approximated.')
     const { detail, pressureSensitive, stabilization } = readSutDetail(variant, sourceSize, notes)
+    // Dense automatic intervals must overlap along the narrow axis too.
+    // A 10% gap on the long axis leaves visible teeth on an 18% nib.
+    const spacing = autoInterval ? automaticSpacing(autoInterval) : numeric(variant, 'brushinterval', 10)
+    const narrow = (autoInterval === 1 || autoInterval === 2) && !detail.spray && thickness > 0 && thickness < 100
     const brush: BrushPreset = {
       name: (text(node, 'nodename').trim() || name.trim() || 'Clip Studio Paint brush').slice(0, 128),
       size,
       opacity: clamp(numeric(variant, 'opacity', 100), 1, 100),
       flow: clamp(numeric(variant, 'brushflow', 100), 1, 100),
       hardness: clamp(numeric(variant, 'brushhardness', 100), 0, 100),
-      spacing: clamp(autoInterval ? automaticSpacing(autoInterval) : numeric(variant, 'brushinterval', 10), 1, 500),
-      roundness: clamp(numeric(variant, 'brushthickness', 100), 1, 100),
+      spacing: clamp(narrow ? spacing * thickness / 100 : spacing, 1, 500),
+      roundness: clamp(thickness, 1, 100),
       angle: signedAngle(rotation),
       pressure: pressureSensitive,
     }

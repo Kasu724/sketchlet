@@ -143,7 +143,8 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     }
     if (range) {
       const [min,max,unit] = range
-      label.innerHTML = `<span>${title}</span><input type="range" min="${min}" max="${max}" step="${key === 'size' ? .1 : 1}"><output data-unit="${unit}"></output>`
+      const step = key === 'size' || key === 'spacing' || key === 'dualSpacing' ? .1 : 1
+      label.innerHTML = `<span>${title}</span><input type="range" min="${min}" max="${max}" step="${step}"><output data-unit="${unit}"></output>`
       const slider = label.querySelector('input')!
       slider.oninput = () => apply(field, slider.valueAsNumber)
       slider.onchange = () => updatePreview()

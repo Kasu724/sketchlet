@@ -73,7 +73,7 @@ function preview(brush: BrushPreset) {
 export function brushPanels(host: SketchletCanvas) {
   const presets = {
     pen: [preset('G-pen', 6), preset('Turnip pen', 15, { hardness: 78, roundness: 78 }),
-      preset('Calligraphy', 50, { angle: -30, roundness: 18, spacing: 5, pressure: false, stabilization: 4 }),
+      preset('Calligraphy', 50, { angle: -30, roundness: 18, spacing: 1.8, pressure: false, stabilization: 4 }),
       preset('Fine liner', 2, { pressure: false }), preset('Marker', 50, { roundness: 52, angle: 35, opacity: 55, pressure: false }),
       preset('Airbrush', 100, { hardness: 0, flow: 12, spacing: 8 })],
     eraser: [preset('Hard eraser', 36, { pressure: false }), preset('Soft eraser', 80, { pressure: false, hardness: 0, flow: 32 })],

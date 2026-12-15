@@ -144,11 +144,11 @@ describe('Clip Studio Paint brush import', () => {
   it('keeps the long axis of a fixed horizontal-thickness calligraphy tip at minus 30 degrees', async () => {
     const data = databaseFile(db => {
       settingsDatabase(db)
-      db.exec('UPDATE Variant SET BrushRotation = 60, BrushThickness = 18, BrushVerticalThicknes = 0 WHERE VariantID = 2')
+      db.exec('UPDATE Variant SET BrushRotation = 60, BrushThickness = 18, BrushVerticalThicknes = 0, BrushAutoIntervalType = 2 WHERE VariantID = 2')
       addSettings(db, { BrushRotationEffector: 3 })
     })
     const [brush] = await readSut(data, 'Calligraphy')
-    expect(brush).toMatchObject({ angle: -30, roundness: 18 })
+    expect(brush).toMatchObject({ angle: -30, roundness: 18, spacing: 1.8 })
     expect(brush.detail?.angleMode).toBeUndefined()
   })
 
