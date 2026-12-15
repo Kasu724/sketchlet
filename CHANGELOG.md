@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Manage up to 32 layers with visibility, opacity, names, ordering, thumbnails, layer locks and transparent pixel locks. Layer edits use document version 6 and the new `layer` change reason. Older drawings remain readable.
+- Pan in the Navigator and follow the red outline of the current view as you zoom, rotate and flip the canvas.
+- Toggle transparent ink with C and lock a preset to restore its settings when switching brushes.
+
 ## 0.4.0-rc.1 · Local candidate
 
 - Pan with horizontal and vertical scrollbars or the wheel. Zoom around the pointer with Ctrl + wheel or Ctrl +/−.

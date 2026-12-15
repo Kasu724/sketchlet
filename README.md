@@ -38,14 +38,32 @@ Every `<sketchlet-canvas>` opens in Studio. See `/plain.html` on the local Vite 
 
 - Drag a panel tab over the left or right half of another tab. The red vertical line shows exactly where it will go, including within its own group. Drop on a shaded panel body to make the dragged tab first.
 - Drag to the top or bottom edge of a panel. A red horizontal line shows where the new panel will go. Drop over the canvas to float, or at the outer left or right edge to dock. Escape cancels a drag.
-- Grab the empty part of a tab header to move the whole tab group. Drag the empty middle of the top bar to move the entire pane. Drop on the red line to insert the entire stack into a dock or floating pane, keeping its order and active tabs. Dropping on an occupied outer edge away from the line swaps the two stacks.
+- Grab the empty part of a tab header to move the whole tab group. Drag the empty middle of the top bar to move the entire pane. Drop on the red line to insert the entire stack into a dock or floating pane, keeping its order and active tabs. Dropping one dock onto the opposite outer edge swaps the two stacks. Dropping a floating pane on that edge adds it above the other panels.
 - Click the double arrows on the left of a pane’s top bar to collapse it. Click again to restore its width. Drag the three vertical lines on the right to resize the pane, or focus the lines and use the left and right arrow keys.
 - Drag the inner edge of a dock to change its width. Drag the divider between two panels to adjust their heights. Switching tabs keeps the panels in place. Each tab scrolls independently when its content overflows. Floating panes have four resize edges and a bottom-right corner grip. The brush size grid wraps with the pane. Shortening the Color panel shrinks the wheel down to 155 px before the panel scrolls.
 - On desktop, drag the middle of the bar above the tools to float them or dock them beside either side of the drawing area. Drag the tool strip's inner edge to make room for multiple columns. In a wide strip, insert tools to the left or right of an icon.
 - Drag a vertical toolbar icon above or below another tool. A thin line inserts it in that group. The thicker line on a separator or beyond the first or last tool creates a separate group. On a scrollable touch toolbar, hold a tool briefly before dragging. With a tool focused, use Alt + ↑/↓ to move it or Alt + Shift + ↑/↓ to create a group.
 - Reset panels restores the initial layout and tool order. On narrow screens, select Pen, Eraser, Fill or Line and shape to open the pane. Use the tabs to reach Color, Sub Tool, Tool Property and Brush Size. Collapse the pane with its double arrows to return to the drawing.
 
+### Navigator and layers
+
+The right dock holds **Navigator** above **Layers**. On a phone, tap the stacked sheets in the canvas toolbar to open that dock. Tap again to dismiss it.
+
+The Navigator shows the whole paper. When part of the paper is offscreen, a red outline follows the visible area, including rotation and flips. Drag inside the outline to pan or click elsewhere on the thumbnail to center that point. With the overview focused, use the arrow keys to pan or Home to center. The two sliders adjust zoom and rotation.
+
+Select a layer to draw on it. New layers appear directly above the selection, up to 32. The white background is a display aid. Transparent PNG export includes only visible ink.
+
+- Use the plus and trash buttons to add or delete a layer. The last layer stays in place. Use the up and down buttons to reorder layers.
+- Double-click a name or press F2 to rename it. Enter saves and Escape cancels. With a row focused, the arrow keys change selection, Alt + ↑/↓ moves that layer, and Delete removes it.
+- Click the eye to toggle visibility. Drag **Opacity** to preview the layer at 0–100% and release to commit a single undo step. Press Escape during a drag to cancel.
+- **Lock layer** protects the artwork from painting, erasing, clearing and deletion. **Lock transparent pixels** preserves the existing alpha, including partially transparent edges. You can recolor existing marks. Erasing and clearing are disabled while alpha is locked.
+- Brushes, erasers, figures, fill boundaries and Clear operate on the selected layer. The eyedropper samples the visible composite. Undo and redo follow the drawing and layer edits together.
+
 ### Brush presets
+
+Select the checkerboard below the foreground and secondary colors, or press **C** on the canvas, to toggle **Transparent ink**. The current pen erases with its own tip, dynamics and texture. Choosing a color returns to painting. Your regular eraser keeps its own settings.
+
+Click the padlock beside the brush editor or choose **Lock brush settings** from a preset's menu to remember the current settings for this session. You can still experiment. Switching to a different preset or between pen and eraser restores the locked settings. Unlock before switching to keep your changes. A duplicate starts unlocked.
 
 Choose a preset in **Sub Tool**, then edit **Tool Property**. The size grid has 40 stops from 0.7 to 2000 px. Each preset remembers its size and settings while the workspace stays open. Opacity caps the whole stroke. Flow controls each dab. Hardness, spacing, roundness, angle and pressure change the tip and stroke. Right-click a pen or eraser preset, or focus it and press Shift + F10, to duplicate, rename, delete or reset it. A duplicate starts with independent copies of the current settings. Reset keeps the name. Deleting the selected preset selects a neighbor. The last pen and eraser are protected. Use the hue ring and inner saturation/brightness square, or paste a hex color. The arrow keys adjust the focused color control.
 
@@ -76,7 +94,7 @@ The 19 categories follow the [Clip Studio Paint brush manual](https://help.clip-
 | [Texture][brush-t] | Choose paper, canvas, noise or an image. Adjust density, scale, rotation, inversion, brightness, contrast, mode and anchoring. |
 | [2 - Brush shape, Brush tip, Spraying effect, Stroke and Texture][brush-2] | Enable Dual brush in the first of these five sections. Combine a second mask with its own size, shape, hardness, angle, thickness, flow, scatter, spacing and grain. |
 | [Watercolor edge][brush-w] | Raise the width above zero, then adjust rim opacity, darkness and blur. |
-| [Erase][brush-e] | Switch to an eraser and tune opacity, hardness and flow on the single raster surface. |
+| [Erase][brush-e] | Switch to an eraser and tune opacity, hardness and flow on the selected layer. |
 | [Correction][brush-c] | Stabilization strength and mode, speed adjustment, corner preservation and post-correction on release. |
 | [Starting and ending][brush-s] | Set taper lengths as percentages of the completed stroke. Adjust the minimum diameter and optional opacity fade. |
 | [Anti-overflow][brush-a] | Keep ink inside the connected region where the stroke begins. The boundary uses existing pixels, a color tolerance and area scaling. |
@@ -133,7 +151,8 @@ The pen and eraser cursor shows the tip's nominal outline at the current zoom, i
 | Mirror horizontally or vertically | M or Shift M |
 | Decrease or increase brush size | [ or ] |
 | Swap foreground and secondary colors | X |
-| Undo a stroke, fill, figure or clear | Ctrl Z |
+| Toggle transparent ink | C |
+| Undo drawing or layer edit | Ctrl Z |
 | Redo the last undone edit | Ctrl Shift Z or Ctrl Y |
 | Open the shortcut guide | ? |
 
@@ -214,7 +233,7 @@ Sizes are diameters in document units. The entire sketch scales with its contain
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
 - `undo(): boolean` reverses one operation. `redo(): boolean` restores it. `clear(): boolean` adds an undoable boundary. These methods return false for a no-op. A new edit or a successful document load discards pending redos. The redo stack stays in memory and is excluded from snapshots. When undo or clear finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
 - `exportPng({ width, height, background } = {}): Promise<Blob>` defaults to transparent 1200 × 900. Supply a pair of positive integer pixel dimensions in 4:3, up to 2× intrinsic resolution and 4,000,000 pixels. Use 'transparent' or a #RRGGBB background. Errors including bad options, missing context or failed encoding reject the promise. The display also caps DPR at 2 and area at 4,000,000 pixels.
-- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, successful undo, redo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4 | 5, reason: 'stroke' | 'undo' | 'redo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means no pen or fill operations since the last clear, independent of how much ink was erased.
+- `sketchlet-change` bubbles and crosses shadow boundaries once per completed stroke, layer edit or selection, successful undo, redo, clear or valid load. Its `ChangeDetail` is `{ version: 1 | 2 | 3 | 4 | 5 | 6, reason: 'stroke' | 'layer' | 'undo' | 'redo' | 'clear' | 'load', empty: boolean }`. A fill emits the stroke reason. Empty means that no visible layer with positive opacity has painting operations since its last clear. For a pixel check after erasing use `skipEmpty` on snapshot export.
 
 ### Export a saved document
 
@@ -285,7 +304,11 @@ When a stroke uses motion, `stroke.motion` stores one flattened triple per sampl
 
 Mouse and touch strokes with tilt settings use `brush.detail.ignoreTilt` to bypass tilt response on replay. Older version 5 strokes that used the size pressure curve for opacity or density retain that response when loaded. New strokes store independent ink curves when needed.
 
-This reader loads versions 1–5. Sketchlet writes the earliest version that can represent the remaining history after undo. Hosts that validate documents or change events should accept 5 before enabling advanced brushes. Use PNG export for viewers with older readers.
+### Version 6
+
+Layer edits add an `activeLayer` id to the document and `LayerChange` entries to its chronological operations. A new document starts with layer 1. Each `add` allocates the next integer id and inserts the new layer above the referenced id. Other layer actions are `up`, `down`, `remove` and `set`. A `set` changes one of `name`, `opacity`, `visible`, `locked` or `alphaLock`. Selection is saved without consuming an undo step. Strokes, fills and clear operations target their `layer` id, defaulting to 1. Locking transparent pixels affects subsequent painting. Saved history retains deleted layers so deletion can be undone.
+
+This reader loads versions 1–6. Sketchlet writes the earliest version that can represent the remaining history after undo. Hosts that validate documents or change events should accept version 6 and the `layer` reason. Use PNG export for viewers with older readers.
 
 ## Browser and access targets
 
