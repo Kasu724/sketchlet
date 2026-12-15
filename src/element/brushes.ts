@@ -1,5 +1,6 @@
-import type { BrushPreset, BrushSettings, SketchletCanvas, Tool } from '../contract.js'
+import type { BrushPreset, SketchletCanvas, Tool } from '../contract.js'
 import { Renderer } from '../core/render.js'
+import { supportsPressure } from '../core/model.js'
 import { brushEditor, wrench } from './brush-editor.js'
 import { editorStyles } from './brush-editor-styles.js'
 import { readAbr } from '../brushes/abr.js'
@@ -30,7 +31,7 @@ ${sliderStyles}
 ${editorStyles}
 `
 
-function preset(name: string, size: number, settings: Partial<BrushSettings> = {}): BrushPreset {
+function preset(name: string, size: number, settings: Partial<BrushPreset> = {}): BrushPreset {
   return { name, size, opacity: 100, flow: 100, hardness: 100, spacing: 10, roundness: 100,
     angle: 0, pressure: true, ...settings }
 }
@@ -60,7 +61,8 @@ function preview(brush: BrushPreset) {
   }
   new Renderer(context).replay([{
     type: 'stroke', tool: 'pen', brush, size: Math.min(98, Math.sqrt(brush.size) * 17),
-    color: '#ffffff', samples, used: samples.length, pressureSensitive: brush.pressure,
+    color: '#ffffff', samples, used: samples.length,
+    pressureSensitive: supportsPressure({ tool: 'pen', brush, color: '#ffffff', size: brush.size }),
   }])
   crop.drawImage(sheet, 0, -68)
   image.src = strip.toDataURL()
@@ -71,7 +73,7 @@ function preview(brush: BrushPreset) {
 export function brushPanels(host: SketchletCanvas) {
   const presets = {
     pen: [preset('G-pen', 6), preset('Turnip pen', 15, { hardness: 78, roundness: 78 }),
-      preset('Calligraphy', 30, { angle: -40, roundness: 24, spacing: 5 }),
+      preset('Calligraphy', 50, { angle: -30, roundness: 18, spacing: 5, pressure: false, stabilization: 4 }),
       preset('Fine liner', 2, { pressure: false }), preset('Marker', 50, { roundness: 52, angle: 35, opacity: 55, pressure: false }),
       preset('Airbrush', 100, { hardness: 0, flow: 12, spacing: 8 })],
     eraser: [preset('Hard eraser', 36, { pressure: false }), preset('Soft eraser', 80, { pressure: false, hardness: 0, flow: 32 })],
@@ -357,9 +359,6 @@ export function brushPanels(host: SketchletCanvas) {
       }
       if (host.disabled || !content.isConnected) { status.textContent = 'Import cancelled.'; return }
       for (const item of items) {
-        if (extension === 'sut' && item.pressure && !item.detail?.pressureCurve) {
-          item.detail = { ...item.detail, pressureCurve: [0,25,50,75,100] }
-        }
         imported.add(item)
       }
       presets.pen.unshift(...items)

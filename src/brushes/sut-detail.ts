@@ -1,4 +1,4 @@
-import type { BrushDetail } from '../contract.js'
+import { detailDefaults, type BrushDetail } from '../contract.js'
 
 export type SutValue = number | string | Uint8Array | null
 export type SutRow = ReadonlyMap<string, SutValue>
@@ -39,12 +39,14 @@ const curvePositions = [0, 0.25, 0.5, 0.75, 1]
 const unitAt350Dpi = [1, 350 / 2.54, 350 / 25.4, 350, 350 / 72]
 
 type Point = [number, number]
+type Curve = Point[] | 'invalid' | undefined
 interface Effector {
   flags: number
   minimums: number[]
-  curve?: Point[]
-  tiltCurve: boolean
-  invalidCurve: boolean
+  pressureCurve: Curve
+  tiltCurve: Curve
+  tiltMaximum: number
+  extraData: boolean
 }
 type NumericDetail = { [K in keyof BrushDetail]-?: NonNullable<BrushDetail[K]> extends number ? K : never }[keyof BrushDetail]
 
@@ -69,16 +71,18 @@ export function automaticSpacing(interval: number): number {
   return [5, 10, 25][interval - 1] ?? 10
 }
 
-function pointsFrom(view: DataView, offset: number, length: number): Point[] | undefined {
-  if (length < 12 || length > view.byteLength - offset) return
+function pointsFrom(view: DataView, offset: number, length: number): Curve {
+  if (!length) return
+  if (length < 12 || length > view.byteLength - offset) return 'invalid'
   const count = view.getUint32(offset + 4)
-  if (count < 2 || count > 256 || view.getUint32(offset) !== 12 || view.getUint32(offset + 8) !== 16 || 12 + 16 * count > length) return
+  if (count < 2 || count > 256 || view.getUint32(offset) !== 12 ||
+    view.getUint32(offset + 8) !== 16 || 12 + 16 * count !== length) return 'invalid'
   const points: Point[] = []
   let previous = -1
   for (let i = 0; i < count; i++) {
     const x = view.getFloat64(offset + 12 + 16 * i)
     const y = view.getFloat64(offset + 20 + 16 * i)
-    if (!Number.isFinite(x) || !Number.isFinite(y) || x <= previous || x < 0 || x > 1 || y < 0 || y > 1) return
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x <= previous || x < 0 || x > 1 || y < 0 || y > 1) return 'invalid'
     points.push([x, y])
     previous = x
   }
@@ -92,10 +96,17 @@ function readEffector(value: SutValue | undefined): Effector | undefined {
   if (header < 40 || header > value.length) return
   const flags = view.getUint32(8)
   const minimums = [12, 16, 20, 24].map((offset) => view.getInt32(offset))
-  const curveLength = view.getUint32(32)
-  // Known exports store the size of the pressure block. Zero omits the curve.
-  const curve = flags & pressure && curveLength ? pointsFrom(view, header, curveLength) : undefined
-  return { flags, minimums, curve, tiltCurve: Boolean(view.getUint32(36)), invalidCurve: Boolean(flags & pressure && curveLength && !curve) }
+  // Pressure and tilt have consecutive blocks, even if one of the inputs is disabled.
+  const pressureLength = view.getUint32(32)
+  const tiltLength = view.getUint32(36)
+  return {
+    flags, minimums,
+    pressureCurve: flags & pressure ? pointsFrom(view, header, pressureLength) : undefined,
+    tiltCurve: flags & tilt ? pointsFrom(view, header + pressureLength, tiltLength) : undefined,
+    tiltMaximum: header >= 44 ? view.getUint32(40) : 0,
+    extraData: header + pressureLength + tiltLength < value.length ||
+      (header >= 48 && view.getUint32(44) !== 0) || header > 48,
+  }
 }
 
 function sampleCurve(points: Point[], x: number): number {
@@ -113,6 +124,24 @@ function sampleCurve(points: Point[], x: number): number {
 function amount(effector: Effector | undefined, input: number): number {
   if (!effector || !(effector.flags & input)) return 0
   return clamp(100 - effector.minimums[[pressure, tilt, velocity, random].indexOf(input)], 0, 100)
+}
+
+function importCurve(source: Curve, label: string, notes: Set<string>, reverse = false): number[] | undefined {
+  if (source === 'invalid') {
+    notes.add(`The brush ${label} curve could not be read.`)
+    return
+  }
+  if (!source) return
+  // CSP's tilt x-axis starts at horizontal. Sketchlet records upright as 0.
+  const at = (x: number) => sampleCurve(source, reverse ? 1 - x : x)
+  const curve = curvePositions.map(at)
+  if (source.some(([x, y]) => {
+    const position = 4 * (reverse ? 1 - x : x)
+    const index = Math.min(3, Math.floor(position))
+    const recovered = curve[index] + (curve[index + 1] - curve[index]) * (position - index)
+    return Math.abs(recovered - y * 100) > 1e-6
+  })) notes.add(`The CSP ${label} curve was sampled at five points.`)
+  return curve
 }
 
 const blendModes: Record<number, BrushDetail['blend']> = {
@@ -136,7 +165,12 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
     const value = get(field, NaN)
     if (Number.isFinite(value)) detail[target] = clamp(value, min, max)
   }
-  const effector = (field: string) => readEffector(row.get(field.toLowerCase()))
+  const effector = (field: string) => {
+    const value = row.get(field.toLowerCase())
+    const settings = readEffector(value)
+    if (!settings && value instanceof Uint8Array) notes.add('Some CSP pen dynamics could not be read.')
+    return settings
+  }
   const setAmount = (target: NumericDetail, source: Effector | undefined, input: number) => {
     const strength = amount(source, input)
     if (strength) detail[target] = strength
@@ -146,35 +180,57 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
   const opacityEffect = effector('BrushOpacityEffector')
   const flowEffect = effector('BrushFlowEffector')
   const gapEffect = effector('BrushIntervalEffector')
+  const thicknessEffect = effector('BrushThicknessEffector')
   const sizePressure = amount(sizeEffect, pressure)
   const pressureSensitive = sizePressure > 0
-  if (pressureSensitive && sizePressure !== 100) detail.minSize = 100 - sizePressure
-  const sizeCurve = sizeEffect?.curve
-  if (pressureSensitive && sizeCurve) {
-    const curve = curvePositions.map((x) => sampleCurve(sizeCurve, x))
-    if (curve.some((y, index) => y !== curvePositions[index] * 100)) detail.pressureCurve = curve
-    if (sizeCurve.some(([x, y]) => x !== y && !curvePositions.includes(x))) {
-      notes.add('The CSP size pressure curve was sampled at five points.')
-    }
+  if (pressureSensitive) {
+    if (sizePressure !== 100) detail.minSize = 100 - sizePressure
+    // An explicit linear curve still uses CSP's size range. The basic pen has a different response.
+    detail.pressureCurve = importCurve(sizeEffect?.pressureCurve, 'size pressure', notes) ?? [...detailDefaults.pressureCurve]
   }
-  if (sizeEffect?.invalidCurve) notes.add('The brush size pressure curve could not be read.')
   if (has('BrushAtLeast1Pixel')) detail.minPixel = true
   if (has('BrushSizeSyncViewScale')) detail.screenSize = true
   setAmount('sizeRandom', sizeEffect, random)
   setAmount('sizeTilt', sizeEffect, tilt)
+  const tiltMaximum = sizeEffect && (sizeEffect.flags & tilt) ? sizeEffect.tiltMaximum : 0
+  if (tiltMaximum > 100 && sizeEffect?.tiltCurve && sizeEffect.tiltCurve !== 'invalid') {
+    detail.sizeTiltMax = Math.min(200, tiltMaximum)
+  }
   setAmount('sizeSpeed', sizeEffect, velocity)
   setAmount('opacityPressure', opacityEffect, pressure)
   setAmount('opacityRandom', opacityEffect, random)
   setAmount('opacityTilt', opacityEffect, tilt)
   setAmount('opacitySpeed', opacityEffect, velocity)
   setAmount('densityPressure', flowEffect, pressure)
+  setAmount('densityTilt', flowEffect, tilt)
+  setAmount('densitySpeed', flowEffect, velocity)
   setAmount('densityRandom', flowEffect, random)
+  setAmount('thicknessPressure', thicknessEffect, pressure)
+  const curves = [
+    ['sizeTiltCurve', sizeEffect, tilt, 'size tilt'],
+    ['opacityPressureCurve', opacityEffect, pressure, 'opacity pressure'],
+    ['opacityTiltCurve', opacityEffect, tilt, 'opacity tilt'],
+    ['densityPressureCurve', flowEffect, pressure, 'density pressure'],
+    ['densityTiltCurve', flowEffect, tilt, 'density tilt'],
+    ['thicknessPressureCurve', thicknessEffect, pressure, 'thickness pressure'],
+  ] as const
+  for (const [key, effect, input, label] of curves) {
+    if (!amount(effect, input) && (key !== 'sizeTiltCurve' || tiltMaximum <= 100)) continue
+    const isTilt = input === tilt
+    const curve = importCurve(isTilt ? effect?.tiltCurve : effect?.pressureCurve, label, notes, isTilt)
+    if (curve?.some((value, index) => Math.abs(value - detailDefaults[key][index]) > 1e-6)) detail[key] = curve
+  }
   setAmount('gapRandom', gapEffect, random)
   if (has('BrushAdjustFlowByInterval')) detail.densityGap = true
-  if ((sizeEffect?.tiltCurve && amount(sizeEffect, tilt)) || nonLinear(opacityEffect) || nonLinear(flowEffect) ||
-    amount(flowEffect, tilt) || amount(flowEffect, velocity) || (gapEffect?.flags && gapEffect.flags & (pressure | tilt | velocity)) ||
-    effector('BrushThicknessEffector')?.flags) {
+  if ([sizeEffect, opacityEffect, flowEffect, thicknessEffect].some((effect) => effect &&
+    (effect.extraData || effect.flags & ~(pressure | tilt | velocity | random))) ||
+    (gapEffect?.flags && gapEffect.flags & ~random) ||
+    (thicknessEffect?.flags && thicknessEffect.flags & ~pressure)) {
     notes.add('Some pen dynamics use a simpler response in Sketchlet.')
+  }
+  if ((tiltMaximum && tiltMaximum !== (detail.sizeTiltMax ?? 100)) || [opacityEffect, flowEffect].some((effect) =>
+    effect && effect.flags & tilt && effect.tiltMaximum !== 0 && effect.tiltMaximum !== 100)) {
+    notes.add('Some CSP tilt limits could not be reproduced.')
   }
 
   const composite = get('CompositeMode', NaN)
@@ -205,7 +261,8 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
   }
 
   const angleFlags = get('BrushRotationEffector')
-  if (angleFlags & 0x02) detail.angleMode = 'direction'
+  // The combined base flags occur on exported fixed-angle tips.
+  if ((angleFlags & 0x03) === 0x02) detail.angleMode = 'direction'
   if (angleFlags & random) detail.angleRandom = clamp(get('BrushRotationRandomScale', 100) * 1.8, 0, 180)
   if (angleFlags & ~(0x03 | random)) notes.add('Some CSP angle dynamics could not be reproduced.')
   if (has('BrushRibbon')) detail.ribbon = true
@@ -229,7 +286,7 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
     detail.deviation = (100 - clamp(get('BrushSprayBias'), 0, 100)) / 2
     const particleFlags = get('BrushRotationEffectorInSpray')
     if (particleFlags & random) detail.particleAngle = clamp(get('BrushRotationRandomInSpray', 100) * 1.8, 0, 180)
-    if (particleFlags & 0x02) detail.angleMode = 'direction'
+    if ((particleFlags & 0x03) === 0x02) detail.angleMode = 'direction'
     notes.add('CSP spray placement and particle dynamics are approximated.')
   }
 
@@ -331,10 +388,4 @@ function readTaper(row: SutRow, target: Uint8Array, detail: BrushDetail, notes: 
   detail.taperMin = size ?? opacity
   if (opacity !== undefined) detail.taperOpacity = true
   notes.add('CSP starting and ending effects are approximated.')
-}
-
-function nonLinear(effector: Effector | undefined): boolean {
-  if (!effector) return false
-  return effector.invalidCurve || Boolean(effector.curve?.some(([x, y]) => x !== y) ||
-    (effector.tiltCurve && amount(effector, tilt)))
 }

@@ -78,24 +78,35 @@ function addSettings(db: DatabaseSync, settings: Record<string, number | Buffer>
   }
 }
 
-function effector(flags: number, minimums: number[], points: [number, number][] = []): Buffer {
-  const curveLength = points.length ? 12 + 16 * points.length : 0
-  const blob = Buffer.alloc(44 + curveLength)
-  blob.writeUInt32BE(44, 0)
+type Point = [number, number]
+
+function curveBlock(points: Point[]): Buffer {
+  if (!points.length) return Buffer.alloc(0)
+  const block = Buffer.alloc(12 + 16 * points.length)
+  block.writeUInt32BE(12, 0)
+  block.writeUInt32BE(points.length, 4)
+  block.writeUInt32BE(16, 8)
+  points.forEach(([x, y], index) => {
+    block.writeDoubleBE(x, 12 + 16 * index)
+    block.writeDoubleBE(y, 20 + 16 * index)
+  })
+  return block
+}
+
+function effector(
+  flags: number, minimums: number[], pressure: Point[] = [], tilt: Point[] = [], tiltMax = 100, header = 44,
+): Buffer {
+  const pressureBlock = curveBlock(pressure)
+  const tiltBlock = curveBlock(tilt)
+  const blob = Buffer.alloc(header)
+  blob.writeUInt32BE(header, 0)
   blob.writeUInt32BE(0xf0, 4)
   blob.writeUInt32BE(flags, 8)
   minimums.forEach((value, index) => blob.writeInt32BE(value, 12 + 4 * index))
-  blob.writeUInt32BE(curveLength, 32)
-  if (curveLength) {
-    blob.writeUInt32BE(12, 44)
-    blob.writeUInt32BE(points.length, 48)
-    blob.writeUInt32BE(16, 52)
-    points.forEach(([x, y], index) => {
-      blob.writeDoubleBE(x, 56 + 16 * index)
-      blob.writeDoubleBE(y, 64 + 16 * index)
-    })
-  }
-  return blob
+  blob.writeUInt32BE(pressureBlock.length, 32)
+  blob.writeUInt32BE(tiltBlock.length, 36)
+  if (header >= 44) blob.writeUInt32BE(tiltMax, 40)
+  return Buffer.concat([blob, pressureBlock, tiltBlock])
 }
 
 function tarHeader(name: string, size: number): Buffer {
@@ -126,8 +137,19 @@ describe('Clip Studio Paint brush import', () => {
   it('joins the current node variant and reads settings across SQLite pages', async () => {
     await expect(readSut(databaseFile(settingsDatabase), 'from filename')).resolves.toEqual([{
       name: '鉛筆', size: 24.5, opacity: 95, flow: 63, hardness: 35, spacing: 22.5,
-      roundness: 40, angle: -60, pressure: true,
+      roundness: 40, angle: -150, pressure: true, detail: { pressureCurve: [0, 25, 50, 75, 100] },
     }])
+  })
+
+  it('keeps the long axis of a fixed horizontal-thickness calligraphy tip at minus 30 degrees', async () => {
+    const data = databaseFile(db => {
+      settingsDatabase(db)
+      db.exec('UPDATE Variant SET BrushRotation = 60, BrushThickness = 18, BrushVerticalThicknes = 0 WHERE VariantID = 2')
+      addSettings(db, { BrushRotationEffector: 3 })
+    })
+    const [brush] = await readSut(data, 'Calligraphy')
+    expect(brush).toMatchObject({ angle: -30, roundness: 18 })
+    expect(brush.detail?.angleMode).toBeUndefined()
   })
 
   it('applies the automatic spacing estimate and clamps unsupported ranges', async () => {
@@ -159,19 +181,47 @@ describe('Clip Studio Paint brush import', () => {
         BrushUseWaterEdge: 1, BrushWaterEdgeRadius: 6, BrushWaterEdgeAlphaPower: 75,
       })
     })
-    await expect(readSut(data, 'Detailed brush')).resolves.toMatchObject([{
-      name: '鉛筆', size: 40, angle: -45, stabilization: 72, pressure: true,
+    const [brush] = await readSut(data, 'Detailed brush')
+    expect(brush).toMatchObject({
+      name: '鉛筆', size: 40, angle: -135, stabilization: 72, pressure: true,
       detail: {
         pressureCurve: [12.5, 43.75, 75, 87.5, 100], minSize: 15, minPixel: true, screenSize: true,
         sizeTilt: 20, sizeSpeed: 25, sizeRandom: 5, opacityPressure: 60, opacityRandom: 20,
         densityPressure: 50, gapRandom: 30, blend: 'multiply', aa: 'strong', densityGap: true,
-        angleMode: 'direction', angleRandom: 45, ribbon: true, continuous: true,
+        angleRandom: 45, ribbon: true, continuous: true,
         spray: true, particleSize: 25, particles: 32, deviation: 30, particleAngle: 90,
         postCorrection: 26, sharp: true, adjustSpeed: true,
         mixing: 'blend', paint: 46, paintDensity: 50, stretch: 70, edge: 6, edgeOpacity: 75,
       },
       importNotes: expect.arrayContaining(['CSP color mixing is approximated.']),
-    }])
+    })
+    expect(brush.detail).not.toHaveProperty('angleMode')
+  })
+
+  it('imports independent pressure and tilt blocks, amplified size, density speed, and thickness pressure', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      db.prepare('UPDATE Variant SET BrushSizeEffector = ? WHERE VariantID = 2').run(
+        effector(0x30, [0, 100], [[0, 0], [0.5, 0.125], [1, 1]], [[0, 1], [0.5, 0.25], [1, 0]], 150),
+      )
+      addSettings(db, {
+        BrushOpacityEffector: effector(0x30, [20, 25], [[0, 0.25], [0.5, 0.75], [1, 1]], [[0, 0], [1, 0.5]], 100, 48),
+        BrushFlowEffector: effector(0x70, [15, 10, 40], [[0, 1], [1, 0]], [[0, 0.5], [1, 0]], 100, 40),
+        BrushThicknessEffector: effector(0x10, [50], [[0, 0], [0.5, 0], [1, 1]]),
+        BrushRotationEffector: 3,
+      })
+    })
+    const [brush] = await readSut(data, 'Dynamics')
+    expect(brush.detail).toEqual({
+      pressureCurve: [0, 6.25, 12.5, 56.25, 100],
+      sizeTiltMax: 150, sizeTiltCurve: [0, 12.5, 25, 62.5, 100],
+      opacityPressure: 80, opacityPressureCurve: [25, 50, 75, 87.5, 100],
+      opacityTilt: 75, opacityTiltCurve: [50, 37.5, 25, 12.5, 0],
+      densityPressure: 85, densityPressureCurve: [100, 75, 50, 25, 0],
+      densityTilt: 90, densityTiltCurve: [0, 12.5, 25, 37.5, 50], densitySpeed: 60,
+      thicknessPressure: 50, thicknessPressureCurve: [0, 0, 0, 50, 100],
+    })
+    expect(brush.importNotes).toBeUndefined()
   })
 
   it('keeps a malformed curve from corrupting the remaining brush settings', async () => {
@@ -184,7 +234,25 @@ describe('Clip Studio Paint brush import', () => {
     const [brush] = await readSut(data, 'Damaged curve')
     expect(brush).toMatchObject({ size: 24.5, pressure: true, detail: { minSize: 35 },
       importNotes: ['The brush size pressure curve could not be read.'] })
-    expect(brush.detail).not.toHaveProperty('pressureCurve')
+    expect(brush.detail?.pressureCurve).toEqual([0, 25, 50, 75, 100])
+  })
+
+  it('recovers a tilt curve after a damaged pressure block and reports a lossy five-point reduction', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      const flow = effector(0x30, [5, 30], [[0, 0], [1, 1]], [[0, 0], [0.125, 1], [0.25, 0], [1, 0]])
+      flow.writeDoubleBE(NaN, 64)
+      addSettings(db, { BrushFlowEffector: flow })
+    })
+    const [brush] = await readSut(data, 'Damaged response')
+    expect(brush.detail).toMatchObject({
+      densityPressure: 95, densityTilt: 70, densityTiltCurve: [0, 0, 0, 0, 0],
+    })
+    expect(brush.detail).not.toHaveProperty('densityPressureCurve')
+    expect(brush.importNotes).toEqual([
+      'The brush density pressure curve could not be read.',
+      'The CSP density tilt curve was sampled at five points.',
+    ])
   })
 
   it('passes the referenced material preview to the browser and saves its alpha', async () => {

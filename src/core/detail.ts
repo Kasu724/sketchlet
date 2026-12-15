@@ -21,6 +21,7 @@ const choices: { [K in KeysOfType<string>]: readonly typeof detailDefaults[K][] 
 }
 
 const ranges: Partial<Record<KeysOfType<number>, readonly [number, number]>> = {
+  sizeTiltMax: [100, 200],
   angleRandom: [0, 180], particleAngle: [0, 180], particleSize: [1, 100], particles: [1, 32],
   textureScale: [10, 500], textureAngle: [-180, 180], textureBrightness: [-100, 100], textureContrast: [-100, 100],
   dualSize: [1, 300], dualAngle: [-180, 180], dualRoundness: [1, 100], dualFlow: [1, 100], dualSpacing: [1, 500],
@@ -71,7 +72,7 @@ export function cloneDetail(detail: BrushDetail): BrushDetail {
 }
 
 export function usesMotion(detail: BrushDetail | undefined): boolean {
-  return !!(detail?.sizeTilt || detail?.sizeSpeed || detail?.opacityTilt || detail?.opacitySpeed ||
+  return !!(detail?.sizeTilt || (detail?.sizeTiltMax ?? 100) > 100 || detail?.sizeSpeed || detail?.opacityTilt || detail?.opacitySpeed ||
     detail?.densityTilt || detail?.densitySpeed || detail?.angleMode === 'pen')
 }
 

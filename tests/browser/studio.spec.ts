@@ -108,7 +108,7 @@ test('size grid, eyedropper, color ring and brush dynamics affect only new strok
   await canvas.click()
   const doc = await snapshot(page)
   expect(doc.operations).toMatchObject([
-    { color: '#ce3649', size: 50, brush: { roundness: 24, angle: -40, opacity: 100, pressure: true } },
+    { color: '#ce3649', size: 50, brush: { roundness: 18, angle: -30, opacity: 100, pressure: false } },
     { size: .7, brush: { opacity: 42, pressure: false } },
   ])
   await host(page).evaluate((el: SketchletCanvas, doc) => {

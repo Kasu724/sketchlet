@@ -62,6 +62,8 @@ function firstStroke(drawing: Drawing): Stroke {
 test.each([
   null, [], { badKey: 1 }, { opacityTilt: '50' }, { opacitySpeed: NaN }, { sizeTilt: undefined },
   { pressureCurve: [0, 25, 50, 75] }, { pressureCurve: [0, 25, undefined, 75, 100] }, { pressureCurve: [0, 25, 50, 75, 101] },
+  { opacityPressureCurve: [0, 25] }, { densityTiltCurve: [0, 25, 50, 75, Infinity] }, { thicknessPressureCurve: 'linear' },
+  { sizeTiltMax: 201 }, { sizeTiltMax: 50 }, { densitySpeed: 101 },
   { spray: 1 }, { blend: 'invalid' }, { repeat: 'shuffle' }, { continuous: 1 }, { particles: 2.5 }, { textureScale: 9 }, { angleRandom: 181 },
   { particleAngle: -1 }, { textureBrightness: -101 }, { dualAngle: 181 }, { dualFlow: 0 }, { edge: 21 }, { areaScale: -11 },
 ])('rejects an invalid sparse brush setting %j', (detail) => {
@@ -217,6 +219,35 @@ test('mouse motion uses steady pen orientation while supplying brush speed', () 
   element.dispatchEvent(pointer('pointerup', { pointerType: 'mouse', clientX: 100 }, 55))
   expect(firstStroke(drawing).motion).toEqual([0, 0, 0, 0, 1, 0])
   expect(firstStroke(drawing).samples.map(point => point[2])).toEqual([0.5, 0.5])
+})
+
+test.each([
+  { densityTilt: 80, densityTiltCurve: [0, 10, 30, 50, 100] },
+  { densitySpeed: 40 },
+  { sizeTiltMax: 150, sizeTiltCurve: [0, 15, 30, 90, 100] },
+] as BrushDetail[])('records pen motion when only %j requires it', (detail) => {
+  const element = canvas()
+  const drawing = new Drawing(element)
+  const input = new Input(element, drawing, () => ({ ...pen, brush: { ...solid, detail } }), () => {})
+  input.connect()
+  element.dispatchEvent(pointer('pointerdown', { tiltX: 0, tiltY: 0 }))
+  element.dispatchEvent(pointer('pointermove', { clientX: 40, tiltX: 45, tiltY: 0 }, 40))
+  element.dispatchEvent(pointer('pointerup', { clientX: 40 }, 50))
+  expect(firstStroke(drawing).motion).toEqual([0, 0, 0, 0.5, 0.5, 0])
+  expect(readDocument(drawing.getDocument()).operations[0]).toMatchObject({ brush: { detail } })
+})
+
+test('records varying pen pressure for thickness when brush size pressure is off', () => {
+  const element = canvas()
+  const drawing = new Drawing(element)
+  const detail = { thicknessPressure: 50, thicknessPressureCurve: [0, 0, 20, 90, 100] }
+  const input = new Input(element, drawing, () => ({ ...pen, brush: { ...solid, detail } }), () => {})
+  input.connect()
+  element.dispatchEvent(pointer('pointerdown', { pressure: 0.25 }))
+  element.dispatchEvent(pointer('pointermove', { clientX: 40, pressure: 0.75 }, 40))
+  element.dispatchEvent(pointer('pointerup', { clientX: 40 }, 50))
+  expect(firstStroke(drawing).samples.map(point => point[2])).toEqual([0.25, 0.75])
+  expect(readDocument(drawing.getDocument()).operations[0]).toMatchObject({ pressureSensitive: true, brush: { detail } })
 })
 
 test('post-correction changes interior geometry once and keeps endpoints and dynamics intact', () => {

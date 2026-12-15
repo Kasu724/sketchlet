@@ -62,7 +62,7 @@ const stabilization = {
 
 const radiansToDegrees = 180 / Math.PI
 
-function orientation(event: PointerEvent, pen: boolean): Pick<BrushMotion, 'tilt' | 'azimuth'> {
+export function orientation(event: PointerEvent, pen: boolean): Pick<BrushMotion, 'tilt' | 'azimuth'> {
   if (!pen) return { tilt: 0, azimuth: 0 }
   const { altitudeAngle, azimuthAngle, tiltX, tiltY } = event
   if (inRange(altitudeAngle, 0, Math.PI / 2) && altitudeAngle < Math.PI / 2 && Number.isFinite(azimuthAngle)) {

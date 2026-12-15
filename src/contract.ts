@@ -24,6 +24,8 @@ export const detailDefaults = {
   pressureCurve: [0, 25, 50, 75, 100] as number[],
   opacityPressureCurve: [0, 25, 50, 75, 100] as number[],
   densityPressureCurve: [0, 25, 50, 75, 100] as number[],
+  thicknessPressure: 0, thicknessPressureCurve: [0, 25, 50, 75, 100] as number[],
+  sizeTiltMax: 100,
   // Tilt input runs from upright to horizontal.
   sizeTiltCurve: [100, 75, 50, 25, 0] as number[],
   opacityTiltCurve: [100, 75, 50, 25, 0] as number[],

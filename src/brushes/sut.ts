@@ -355,6 +355,15 @@ const variantFields = [
   ...sutDetailFields,
 ]
 
+function quarterTurn(tip: BrushTip): BrushTip {
+  const source = atob(tip.alpha)
+  let rotated = ''
+  for (let x = 0; x < tip.width; x++) {
+    for (let y = tip.height - 1; y >= 0; y--) rotated += source[y * tip.width + x]
+  }
+  return { width: tip.height, height: tip.width, alpha: btoa(rotated) }
+}
+
 /** Reads CSP brush settings and embedded brush tip and texture previews. */
 export async function readSut(data: Uint8Array, name: string): Promise<BrushPreset[]> {
   if (data.byteLength > fileLimit) throw new Error('Clip Studio Paint brush files must be 32 MiB or smaller.')
@@ -428,9 +437,12 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
     if (!variant || !Number.isFinite(numeric(variant, 'brushsize', NaN))) continue
     if (brushes.length === presetLimit) throw new Error('This Clip Studio Paint file contains too many brush presets.')
     const autoInterval = numeric(variant, 'brushautointervaltype', 0)
-    const vertical = numeric(variant, 'brushverticalthicknes', 0) ? 90 : 0
+    // Sketchlet scales tip height. CSP's horizontal thickness scales width
+    // instead, so exchange axes before applying the stored rotation.
+    const horizontal = numeric(variant, 'brushverticalthicknes', 1) === 0 &&
+      (numeric(variant, 'brushthickness', 100) !== 100 || variant.has('brushthicknesseffector'))
     const sprayAngle = numeric(variant, 'brushusespray', 0) ? numeric(variant, 'brushrotationinspray', 0) : 0
-    const rotation = signedAngle(numeric(variant, 'brushrotation', 0)) + vertical + signedAngle(sprayAngle)
+    const rotation = signedAngle(numeric(variant, 'brushrotation', 0)) - (horizontal ? 90 : 0) + signedAngle(sprayAngle)
     // CSP can store physical size units without a canvas resolution. Use its default 350 dpi.
     const unit = numeric(variant, 'brushsizeunit', 0)
     const sourceSize = Math.max(0.7, pixels(numeric(variant, 'brushsize', 6), unit))
@@ -457,8 +469,8 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
       if (!paths.length) throw new Error('This Clip Studio Paint brush has an unsupported tip reference.')
       const { tips: [tip, ...extraTips], unavailable, limited, failure } = await readMaterials(paths, tipLimit)
       if (tip) {
-        brush.tip = tip
-        if (extraTips.length) brush.extraTips = extraTips
+        brush.tip = horizontal ? quarterTurn(tip) : tip
+        if (extraTips.length) brush.extraTips = horizontal ? extraTips.map(quarterTurn) : extraTips
         detail.shape = 'material'
         notes.add(extraTips.length ? 'The brush tips use their embedded previews.' : 'The brush tip uses its embedded preview.')
       } else if (limited) {
@@ -473,8 +485,8 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
       if (count > tipLimit) notes.add('Sketchlet imports up to 16 tips per brush.')
       const flipX = numeric(variant, 'brushpatternreversehorizontal', 0)
       const flipY = numeric(variant, 'brushpatternreversevertical', 0)
-      if (flipX === 1) detail.flipX = true
-      if (flipY === 1) detail.flipY = true
+      if (flipX === 1) detail[horizontal ? 'flipY' : 'flipX'] = true
+      if (flipY === 1) detail[horizontal ? 'flipX' : 'flipY'] = true
       if (flipX > 1 || flipY > 1) notes.add('Random or stroke-based tip flipping could not be reproduced.')
     }
 

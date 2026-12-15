@@ -52,6 +52,7 @@ export function brushDetail(brush: BrushSettings): Detail | undefined {
     if (key === 'perStroke' && !detail.hue && !detail.saturation && !detail.brightness) return false
     if (key === 'repeat') return false
     if (key === 'pressureCurve') return true
+    if (key.endsWith('Curve')) return false
     if (key === 'shape' && brush.tip) return detail.shape !== undefined && detail.shape !== 'material'
     return detail[key] !== undefined && detail[key] !== detailDefaults[key]
   })) return
@@ -73,8 +74,8 @@ function randomGenerator(seed: number): () => number {
   }
 }
 
-function lane(size: number, spacing: number, particles: number, seed: number): Lane {
-  const footprint = size ** 2 * particles
+function lane(size: number, spacing: number, particles: number, seed: number, maxScale = 1): Lane {
+  const footprint = (size * maxScale) ** 2 * particles
   return {
     next: 0, count: 0, spacing: Math.max(0.35, size * spacing / 100),
     segmentDabs: Math.max(1, Math.min(64, Math.floor(4_000_000 / footprint))),
@@ -88,6 +89,16 @@ function lerp(start: number, end: number, weight: number): number {
 
 function dynamics(strength: number, input: number): number {
   return lerp(1, input, strength / 100)
+}
+
+function curveValue(curve: readonly number[], input: number): number {
+  const position = 4 * clamp(input)
+  const index = Math.min(3, Math.floor(position))
+  return lerp(curve[index], curve[index + 1], position - index) / 100
+}
+
+function response(strength: number, curve: readonly number[], input: number): number {
+  return strength ? dynamics(strength, curveValue(curve, input)) : 1
 }
 
 function rgb(color: string): Rgb {
@@ -216,7 +227,7 @@ export class AdvancedStroke {
     const seed = settings.seed ?? (Math.floor(first.x * 4096) ^ Math.imul(Math.floor(first.y * 4096), 31))
     // Interval is measured against the entire spray footprint, independently of particle size.
     this.#primary = lane(size, settings.spacing,
-      detail.spray ? detail.particles : 1, seed)
+      detail.spray ? detail.particles : 1, seed, detail.sizeTiltMax / 100)
     this.#colorRandom = randomGenerator(seed ^ 0x27d4eb2d)
     this.#tipRandom = randomGenerator(seed ^ 0x165667b1)
     this.#color = rgb(stroke.color)
@@ -231,7 +242,7 @@ export class AdvancedStroke {
     if (!this.#tips.length) this.#tips = [undefined]
     this.#stampOptions = {
       shape: detail.shape, aa: detail.aa, hardness: settings.hardness, roundness: settings.roundness,
-      diameter: detail.spray ? size * detail.particleSize / 100 : size, grain: this.#dabGrain,
+      diameter: size * detail.sizeTiltMax / 100 * (detail.spray ? detail.particleSize / 100 : 1), grain: this.#dabGrain,
     }
 
     const newLayer = () => {
@@ -316,27 +327,34 @@ export class AdvancedStroke {
     }
   }
 
-  #curve(pressure: number): number {
-    const position = 4 * clamp(pressure)
-    const index = Math.min(3, Math.floor(position))
-    const curve = this.detail.pressureCurve
-    return lerp(curve[index], curve[index + 1], position - index) / 100
-  }
-
   #progress(position: number): number {
     const start = this.#taperStart > 0 ? clamp(position / this.#taperStart) : 1
     const end = this.#taperEnd > 0 ? clamp((this.#total - position) / this.#taperEnd) : 1
     return lerp(this.detail.taperMin / 100, 1, Math.min(start, end))
   }
 
-  #pressureSize(stroke: PackedStroke, pressure: number): number {
-    return stroke.pressureSensitive && this.settings.pressure ? lerp(this.detail.minSize / 100, 1, pressure) : 1
+  #sizeScale(stroke: PackedStroke, lane: Lane, point: Point, progress: number): number {
+    const { detail } = this
+    const pressure = stroke.pressureSensitive && this.settings.pressure ?
+      response(100 - detail.minSize, detail.pressureCurve, point.pressure) : 1
+    const base = pressure * progress
+    if (lane !== this.#primary) return base
+    const tilt = detail.sizeTilt || detail.sizeTiltMax !== 100 ?
+      lerp(1 - detail.sizeTilt / 100, detail.sizeTiltMax / 100, curveValue(detail.sizeTiltCurve, point.tilt)) : 1
+    return base * tilt * dynamics(detail.sizeSpeed, 1 - point.speed)
+  }
+
+  #thickness(stroke: PackedStroke, point: Point): number {
+    return stroke.pressureSensitive ?
+      response(this.detail.thicknessPressure, this.detail.thicknessPressureCurve, point.pressure) : 1
   }
 
   #spacing(stroke: PackedStroke, lane: Lane, point: Point, position: number): number {
-    const gapJitter = lane === this.#primary && this.detail.gapRandom ?
+    const primary = lane === this.#primary
+    const gapJitter = primary && this.detail.gapRandom ?
       dynamics(this.detail.gapRandom, 0.5 + lane.random()) : 1
-    const size = this.#pressureSize(stroke, this.#curve(point.pressure)) * this.#progress(position)
+    const scale = this.#sizeScale(stroke, lane, point, this.#progress(position))
+    const size = primary && this.detail.minPixel ? Math.max(1 / stroke.size, scale) : scale
     return Math.max(0.35, lane.spacing * size * gapJitter) * Math.max(1, lane.count / 8192)
   }
 
@@ -379,19 +397,18 @@ export class AdvancedStroke {
   #primaryDab(stroke: PackedStroke, point: Point, heading: number, position: number): void {
     const { detail, settings } = this
     const { random } = this.#primary
-    const pressure = this.#curve(point.pressure)
     const progress = this.#progress(position)
-    const sizePressure = this.#pressureSize(stroke, pressure)
-    let diameter = stroke.size * sizePressure * progress * dynamics(detail.sizeRandom, random()) *
-      dynamics(detail.sizeTilt, 1 - point.tilt) * dynamics(detail.sizeSpeed, 1 - point.speed)
+    const sizeScale = this.#sizeScale(stroke, this.#primary, point, progress)
+    let diameter = stroke.size * sizeScale * dynamics(detail.sizeRandom, random())
     if (detail.minPixel) diameter = Math.max(1, diameter)
     if (diameter <= 0) return
-    let flow = settings.flow / 100 * dynamics(detail.densityRandom, random())
-    let opacity = dynamics(detail.opacityRandom, random()) * dynamics(detail.opacityTilt, 1 - point.tilt) *
+    let flow = settings.flow / 100 * dynamics(detail.densityRandom, random()) *
+      response(detail.densityTilt, detail.densityTiltCurve, point.tilt) * dynamics(detail.densitySpeed, 1 - point.speed)
+    let opacity = dynamics(detail.opacityRandom, random()) * response(detail.opacityTilt, detail.opacityTiltCurve, point.tilt) *
       dynamics(detail.opacitySpeed, 1 - point.speed)
     if (stroke.pressureSensitive) {
-      flow *= dynamics(detail.densityPressure, pressure)
-      opacity *= dynamics(detail.opacityPressure, pressure)
+      flow *= response(detail.densityPressure, detail.densityPressureCurve, point.pressure)
+      opacity *= response(detail.opacityPressure, detail.opacityPressureCurve, point.pressure)
     }
     if (detail.densityGap) flow *= Math.min(1, Math.sqrt(this.#primary.spacing / diameter) * 1.5)
     if (detail.taperOpacity) opacity *= progress
@@ -399,7 +416,7 @@ export class AdvancedStroke {
     const wet = this.#wetColor(pigment, point, diameter)
     flow *= wet.opacity
     const alpha = flow * opacity
-    if (alpha <= 0) return
+    if (flow <= 0) return
     const color = css(wet.color)
     const edgeColor = this.#edgeLayer ? css(mix(wet.color, [0, 0, 0], detail.edgeDarkness / 100)) : color
     let angle = settings.angle * radians
@@ -410,6 +427,7 @@ export class AdvancedStroke {
     const sprayed = detail.spray
     const particleDiameter = diameter * detail.particleSize / 100
     const count = sprayed ? Math.min(detail.particles, Math.max(1, Math.floor(4_000_000 / particleDiameter ** 2))) : 1
+    const thickness = this.#thickness(stroke, point)
     for (let i = 0; i < count; i++) {
       const tip = this.#nextTip()
       const brush = this.#stamp(tip)
@@ -423,8 +441,8 @@ export class AdvancedStroke {
       }
       let size = sprayed ? particleDiameter * lerp(0.65, 1.35, random()) : diameter
       if (detail.minPixel) size = Math.max(1, size)
-      const width = detail.ribbon ? Math.max(brush.width * size, this.#primary.spacing * 1.25) : brush.width * size
-      const height = brush.height * size
+      const width = detail.ribbon ? Math.max(brush.width * size, this.#primary.spacing * sizeScale * 1.25) : brush.width * size
+      const height = brush.height * size * thickness
       const rotation = angle + (sprayed ? detail.particleAngle * radians : 0)
       if (this.#edgeLayer) this.#stamp(tip, true).draw(this.#edgeLayer, edgeColor, alpha,
         x, y, width + 2 * detail.edge, height + 2 * detail.edge, rotation, detail.flipX, detail.flipY)
@@ -440,18 +458,18 @@ export class AdvancedStroke {
       } else {
         brush.draw(this.#target, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY)
       }
-      if (this.#layer && alpha > 0) this.#mark(x, y, Math.hypot(width, height) / 2 + detail.edge * 1.5)
+      if (this.#layer) this.#mark(x, y, Math.hypot(width, height) / 2 + detail.edge * 1.5)
     }
   }
 
   #secondaryDab(stroke: PackedStroke, point: Point, position: number): void {
     const brush = this.#dualStamp!
     const target = this.#dualLayer!
-    const { random } = this.#secondary!
+    const lane = this.#secondary!
+    const { random } = lane
     const { detail } = this
-    const pressure = this.#pressureSize(stroke, this.#curve(point.pressure))
     const progress = this.#progress(position)
-    const diameter = stroke.size * detail.dualSize * pressure * progress / 100
+    const diameter = stroke.size * detail.dualSize * this.#sizeScale(stroke, lane, point, progress) / 100
     const offset = detail.dualSpray ? Math.sqrt(random()) * diameter * detail.dualSpray / 100 : 0
     const bearing = offset ? random() * Math.PI * 2 : 0
     const x = point.x + Math.cos(bearing) * offset
@@ -498,9 +516,15 @@ export class AdvancedStroke {
     const previous = this.#point(stroke, offset - 3)
     const distance = Math.hypot(point.x - previous.x, point.y - previous.y)
     if (distance === 0) {
-      // Stationary samples are timer-driven. Keep the last direction and leave the spatial interval untouched.
-      if (this.#primary.count < 16_384 && (this.detail.continuous ||
-        (point.pressure > previous.pressure && this.settings.pressure))) {
+      // Keep the last direction and leave the spatial interval untouched for stationary dabs.
+      const { detail } = this
+      const hasPressure = stroke.pressureSensitive && point.pressure !== previous.pressure
+      const inkChanged = (hasPressure && (detail.opacityPressure || detail.densityPressure)) ||
+        (point.tilt !== previous.tilt && (detail.opacityTilt || detail.densityTilt)) ||
+        (point.azimuth !== previous.azimuth && detail.angleMode === 'pen')
+      const tipGrew = this.#sizeScale(stroke, this.#primary, point, 1) > this.#sizeScale(stroke, this.#primary, previous, 1) ||
+        (hasPressure && this.#thickness(stroke, point) > this.#thickness(stroke, previous))
+      if (this.#primary.count < 16_384 && (detail.continuous || inkChanged || tipGrew)) {
         this.#primaryDab(stroke, point, this.#heading, this.#distance)
         this.#primary.count++
         if (secondary && this.detail.continuous) {
