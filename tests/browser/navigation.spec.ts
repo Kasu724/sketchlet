@@ -16,16 +16,25 @@ test('the two scrollbars pan, page, and follow the rotated view without touching
   await sheet(page).click()
   const before = await snapshot(page)
   const viewport = (await view(page).boundingBox())!
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
   for (const axis of ['x', 'y'] as const) {
     const bar = host(page).locator('.scrollbar.' + axis)
     const thumb = bar.locator('b')
     const size = axis === 'x' ? 'width' : 'height'
+    const thickness = axis === 'x' ? 'height' : 'width'
     await expect(bar).toHaveAttribute('aria-valuenow', '50')
+    const track = (await bar.locator('span').boundingBox())!
     const initial = (await thumb.boundingBox())!
+    expect(track[thickness]).toBe(coarse ? 12 : 7)
+    expect(initial[thickness]).toBe(coarse ? 6 : 3)
     const start = (await sheet(page).boundingBox())!
     const point = { x: initial.x + initial.width / 2, y: initial.y + initial.height / 2 }
+    const crossAxis = axis === 'x' ? 'y' : 'x'
+    point[crossAxis] = track[crossAxis] + 1
+    expect(point[crossAxis]).toBeLessThan(initial[crossAxis])
     await page.mouse.move(point.x, point.y)
     await page.mouse.down()
+    await expect(bar).toHaveAttribute('aria-valuenow', '50')
     point[axis] += 40
     await page.mouse.move(point.x, point.y)
     await page.mouse.up()

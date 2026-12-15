@@ -1,23 +1,23 @@
 export const scrollStyles = `
 .view-frame {
   display:grid; min-width:0; min-height:0; background:var(--base);
-  --track:10px; grid-template:minmax(0,1fr) var(--track) / minmax(0,1fr) var(--track);
+  --track:7px; --gutter:2px; grid-template:minmax(0,1fr) var(--track) / minmax(0,1fr) var(--track);
 }
 .scrollbar { display:flex; background:#303236; touch-action:none; min-width:0; min-height:0; cursor:default }
 .scrollbar.y { flex-direction:column }
 .scrollbar i { display:grid; place-items:center; flex:0 0 var(--track); background:var(--base); color:#b6bbc5 }
-.scrollbar i::before { content:''; width:4px; height:4px; border:solid currentColor; border-width:1px 1px 0 0; transform:rotate(45deg) }
+.scrollbar i::before { content:''; width:3px; height:3px; border:solid currentColor; border-width:1px 1px 0 0; transform:rotate(45deg) }
 .scrollbar.y i::before { transform:rotate(135deg) }
 .scrollbar i:first-child { transform:rotate(180deg) }
 .scrollbar i:hover { background:#53565c; color:white }
 .scrollbar span { flex:1; position:relative }
-.scrollbar b { position:absolute; background:#666970; border-radius:8px; inset:2px auto 2px 0; min-width:20px }
-.scrollbar.y b { inset:0 2px auto 2px; min-width:0; min-height:20px }
-.scrollbar b::before { content:''; position:absolute; inset:-2px 0 }
-.scrollbar.y b::before { inset:0 -2px }
+.scrollbar b { position:absolute; background:#666970; border-radius:8px; inset:var(--gutter) auto var(--gutter) 0; min-width:20px }
+.scrollbar.y b { inset:0 var(--gutter) auto var(--gutter); min-width:0; min-height:20px }
+.scrollbar b::before { content:''; position:absolute; inset:calc(-1 * var(--gutter)) 0 }
+.scrollbar.y b::before { inset:0 calc(-1 * var(--gutter)) }
 .scrollbar b:hover, .scrollbar b:active { background:#9297a1 }
 .scrollbar:focus-visible { outline:0; box-shadow:inset 0 0 0 1px var(--blue) }
-@media (pointer:coarse) { .view-frame { --track:16px } }
+@media (pointer:coarse) { .view-frame { --track:12px; --gutter:3px } }
 `
 
 // The scroll position increases as the paper moves left or up.
