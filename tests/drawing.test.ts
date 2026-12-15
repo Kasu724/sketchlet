@@ -7,6 +7,8 @@ import { exportDocumentPng } from '../src/index.js'
 const pen = { tool: 'pen', size: 24, color: '#2855D9' } as const
 const eraser = { tool: 'eraser', size: 40, color: '#8246C7' } as const
 const center: Sample = [0.5, 0.5, 0.5]
+const triangle: Sample[] = [[0, 0, 0.5], [1, 0, 0.5], center]
+const brushSettings = { opacity: 100, flow: 100, hardness: 100, spacing: 10, roundness: 100, angle: 0, pressure: true }
 
 function stroke(samples: Sample[] = [center], brush: typeof pen | typeof eraser = pen): Stroke {
   return { type: 'stroke', ...brush, samples }
@@ -96,7 +98,7 @@ describe('drawing history', () => {
   })
 
   test('replays erasing in order and restores earlier operations when undoing clear', () => {
-    const { element, fills } = fakeCanvas()
+    const { element, context, fills } = fakeCanvas()
     const drawing = new Drawing(element)
     expect(drawing.clear()).toBe(false)
     drawing.begin(pen, center)
@@ -115,6 +117,21 @@ describe('drawing history', () => {
       { color: '#8246c7', mode: 'destination-out' },
     ])
 
+    fills.length = 0
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.redo()).toBe(true)
+    expect(fills.slice(-2)).toEqual([
+      { color: '#2855d9', mode: 'source-over' },
+      { color: '#8246c7', mode: 'destination-out' },
+    ])
+    fills.length = 0
+    context.clearRect.mockClear()
+    expect(drawing.redo()).toBe(true)
+    expect(drawing.empty).toBe(true)
+    expect(fills).toHaveLength(0)
+    expect(context.clearRect).toHaveBeenCalledOnce()
+    expect(drawing.undo()).toBe(true)
+
     drawing.begin(pen, center)
     drawing.finish()
     expect(fills.at(-1)).toEqual({ color: '#2855d9', mode: 'source-over' })
@@ -123,6 +140,137 @@ describe('drawing history', () => {
     expect(drawing.undo()).toBe(true)
     expect(drawing.canUndo).toBe(false)
     expect(drawing.undo()).toBe(false)
+  })
+
+  test('restores mixed operations, brush data and document versions in order', () => {
+    const { canvas, element } = fakeCanvas()
+    canvas.getContext.mockReturnValue(null)
+    const drawing = new Drawing(element)
+    const checkpoints: { document: SketchDocument, empty: boolean }[] = []
+    const save = () => checkpoints.push({ document: drawing.getDocument(), empty: drawing.empty })
+    expect(drawing.canRedo).toBe(false)
+    expect(drawing.redo()).toBe(false)
+    save()
+    drawing.begin(pen, center)
+    drawing.finish()
+    save()
+    drawing.figure(triangle, pen.color, 24, 60, false)
+    save()
+    drawing.figure(triangle, pen.color, 24, 60, true)
+    save()
+    const mask = new Uint8Array(surface.width * surface.height)
+    mask.set([127, 127, 0, 255])
+    drawing.area(mask, pen.color, 90)
+    save()
+    const brush = {
+      ...brushSettings, seed: 123, detail: { postCorrection: 100, sizeTilt: 40 },
+      tip: { width: 1, height: 1, alpha: '/w==' },
+    }
+    drawing.begin({ ...pen, brush }, triangle[0], { tilt: 0.25, speed: 0.1, azimuth: 30 })
+    drawing.append(center, { tilt: 0.75, speed: 0.9, azimuth: -60 })
+    drawing.append(triangle[1])
+    drawing.finish()
+    save()
+    drawing.clear()
+    save()
+    drawing.begin(pen, center)
+    drawing.finish()
+    save()
+    drawing.clear()
+    save()
+
+    expect(checkpoints.map(checkpoint => checkpoint.document.version)).toEqual([1, 1, 2, 3, 4, 5, 5, 5, 5])
+    expect(checkpoints.map(checkpoint => checkpoint.empty)).toEqual([true, false, false, false, false, false, true, false, true])
+    const check = ({ document, empty }: typeof checkpoints[number]) => {
+      expect(drawing.getDocument()).toEqual(document)
+      expect(drawing.empty).toBe(empty)
+      expect(drawing.canClear).toBe(!empty)
+    }
+    for (const checkpoint of checkpoints.slice(0, -1).reverse()) {
+      expect(drawing.undo()).toBe(true)
+      expect(drawing.canRedo).toBe(true)
+      check(checkpoint)
+    }
+    expect(drawing.canUndo).toBe(false)
+    for (const checkpoint of checkpoints.slice(1)) {
+      expect(drawing.redo()).toBe(true)
+      expect(drawing.canUndo).toBe(true)
+      check(checkpoint)
+    }
+    expect(drawing.canRedo).toBe(false)
+    expect(drawing.redo()).toBe(false)
+  })
+
+  test('undoes and redoes an active stroke and preserves redo across rejected edits', () => {
+    const { element } = fakeCanvas()
+    const drawing = new Drawing(element)
+    drawing.begin(pen, center)
+    drawing.append(triangle[0])
+    const active = drawing.getDocument()
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.begin(eraser, center)).toBe(false)
+    expect(drawing.begin({ ...pen, size: 0 }, center)).toBe(false)
+    expect(drawing.figure(triangle.slice(0, 2), pen.color, 24, 100, true)).toBe(false)
+    expect(drawing.area(new Uint8Array(surface.width * surface.height), pen.color, 100)).toBe(false)
+    expect(drawing.clear()).toBe(false)
+    expect(() => drawing.loadDocument(null)).toThrow(TypeError)
+    expect(drawing.getDocument()).toEqual(documentOf())
+    expect(drawing.canRedo).toBe(true)
+    expect(drawing.redo()).toBe(true)
+    expect(drawing.getDocument()).toEqual(active)
+    expect(drawing.append(triangle[1])).toBe(false)
+  })
+
+  const newEdits: [string, (drawing: Drawing) => void][] = [
+    ['beginning a stroke', drawing => { expect(drawing.begin(pen, center)).toBe(true) }],
+    ['placing a figure', drawing => { expect(drawing.figure(triangle, pen.color, 24, 100, true)).toBe(true) }],
+    ['filling an area', drawing => {
+      const mask = new Uint8Array(surface.width * surface.height)
+      mask[0] = 255
+      expect(drawing.area(mask, pen.color, 100)).toBe(true)
+    }],
+    ['clearing the drawing', drawing => { expect(drawing.clear()).toBe(true) }],
+    ['loading a valid document', drawing => drawing.loadDocument(drawing.getDocument())],
+  ]
+
+  test.each(newEdits)('discards redo when %s', (_, edit) => {
+    const { canvas, element } = fakeCanvas()
+    canvas.getContext.mockReturnValue(null)
+    const drawing = new Drawing(element)
+    drawing.loadDocument(documentOf(stroke(), stroke(triangle)))
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.canRedo).toBe(true)
+    edit(drawing)
+    expect(drawing.canRedo).toBe(false)
+    expect(drawing.redo()).toBe(false)
+  })
+
+  test('restores the tip budget on redo and keeps it available to a new branch on undo', () => {
+    const { canvas, element } = fakeCanvas()
+    canvas.getContext.mockReturnValue(null)
+    const drawing = new Drawing(element)
+    const suffix = '\0'.repeat(256 * 256 - 1)
+    const tips = Array.from({ length: 65 }, (_, index) => ({
+      width: 256, height: 256, alpha: btoa(String.fromCharCode(index) + suffix),
+    }))
+    const operations: Stroke[] = tips.slice(0, -1).map((_, tip) => ({ ...stroke(), brush: { ...brushSettings, tip } }))
+    const replacement = { ...pen, brush: { ...brushSettings, tip: tips[64] } }
+    drawing.loadDocument({ ...surface, version: 2, operations, tips: tips.slice(0, -1) })
+    expect(drawing.clear()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.begin(replacement, center)).toBe(false)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.getDocument().tips).toHaveLength(63)
+    expect(drawing.redo()).toBe(true)
+    expect(drawing.getDocument().tips).toHaveLength(64)
+    expect(drawing.begin(replacement, center)).toBe(false)
+    expect(drawing.redo()).toBe(true)
+    expect(drawing.empty).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.begin(replacement, center)).toBe(true)
+    expect(drawing.canRedo).toBe(false)
+    expect(drawing.getDocument().tips?.at(-1)).toEqual(tips[64])
   })
 
   test('rejects invalid loads atomically and replaces an active stroke on valid load', () => {
@@ -175,6 +323,10 @@ describe('drawing history', () => {
     expect(drawing.begin(pen, center)).toBe(false)
     expect(drawing.clear()).toBe(false)
     expect(drawing.undo()).toBe(true)
+    expect(drawing.redo()).toBe(true)
+    expect(drawing.begin(pen, center)).toBe(false)
+    expect(drawing.clear()).toBe(false)
+    expect(drawing.undo()).toBe(true)
     expect(drawing.begin(pen, center)).toBe(true)
     drawing.finish()
 
@@ -183,6 +335,13 @@ describe('drawing history', () => {
     drawing.loadDocument(documentOf(fullStroke))
     expect(drawing.begin(pen, center)).toBe(false)
     expect(drawing.clear()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.undo()).toBe(true)
+    expect(drawing.redo()).toBe(true)
+    expect(drawing.begin(pen, center)).toBe(false)
+    expect(drawing.redo()).toBe(true)
+    expect(drawing.empty).toBe(true)
+    expect(drawing.begin(pen, center)).toBe(false)
     expect(drawing.undo()).toBe(true)
     expect(drawing.undo()).toBe(true)
     expect(drawing.begin(pen, center)).toBe(true)

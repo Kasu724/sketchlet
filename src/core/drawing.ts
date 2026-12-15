@@ -8,6 +8,7 @@ import { Renderer, resizeCanvas } from './render.js'
 
 export class Drawing {
   readonly #renderer?: Renderer
+  readonly #redoStack: PackedOperation[] = []
   #operations: PackedOperation[] = []
   #sampleCount = 0
   #penCount = 0
@@ -38,6 +39,10 @@ export class Drawing {
 
   get canUndo(): boolean {
     return this.#operations.length > 0 || this.#active !== undefined
+  }
+
+  get canRedo(): boolean {
+    return this.#redoStack.length > 0
   }
 
   get canClear(): boolean {
@@ -73,6 +78,7 @@ export class Drawing {
     if (stroke.brush && stroke.brush.seed === undefined && hasAdvancedStroke(stroke)) {
       stroke.brush.seed = Math.floor(Math.random() * 2 ** 32)
     }
+    this.#redoStack.length = 0
     this.#active = stroke
     this.#renderer?.start(stroke)
     return true
@@ -93,11 +99,8 @@ export class Drawing {
       ...(fill && { fill: true }),
     }
     this.#renderer?.complete(stroke)
-    this.#operations.push(stroke)
-    this.#sampleCount += points.length
-    this.#penCount++
-    this.#brushCount++
-    if (fill) this.#fillCount++
+    this.#redoStack.length = 0
+    this.#record(stroke)
     return true
   }
 
@@ -131,10 +134,8 @@ export class Drawing {
     if (!runs.length) return false
     const area: PackedFill = { type: 'fill', color, opacity, runs: new Uint32Array(runs) }
     this.#renderer?.area(area)
-    this.#operations.push(area)
-    this.#sampleCount += runs.length / 3
-    this.#penCount++
-    this.#areaCount++
+    this.#redoStack.length = 0
+    this.#record(area)
     return true
   }
 
@@ -182,11 +183,7 @@ export class Drawing {
     if (stroke.motion && stroke.motion.length !== stroke.used) stroke.motion = stroke.motion.slice(0, stroke.used)
     const detail = stroke.brush?.detail
     if (detail?.postCorrection) correctStroke(stroke.samples, detail.postCorrection)
-    this.#operations.push(stroke)
-    this.#sampleCount += stroke.used / 3
-    if (stroke.tool === 'pen') this.#penCount++
-    if (stroke.brush) this.#brushCount++
-    if (hasAdvancedStroke(stroke)) this.#advancedCount++
+    this.#record(stroke)
     this.#active = undefined
     if (detail?.taperStart || detail?.taperEnd || detail?.postCorrection) this.#renderer?.replay(this.#operations)
     else this.#renderer?.finish()
@@ -198,25 +195,20 @@ export class Drawing {
     const removed = this.#operations.pop()
     if (!removed) return false
 
-    if (removed.type === 'fill') {
-      this.#sampleCount -= removed.runs.length / 3
-      this.#penCount--
-      this.#areaCount--
-    } else if (removed.type === 'stroke') {
-      this.#sampleCount -= removed.used / 3
-      if (removed.tool === 'pen') this.#penCount--
-      if (removed.brush) this.#brushCount--
-      if (removed.fill) this.#fillCount--
-      if (hasAdvancedStroke(removed)) this.#advancedCount--
-      this.#tips.deleteBrush(removed.brush)
-    } else {
-      for (let index = this.#operations.length - 1; index >= 0; index--) {
-        const operation = this.#operations[index]
-        if (operation.type === 'clear') break
-        if (operation.type === 'fill' || operation.tool === 'pen') this.#penCount++
-      }
-    }
+    this.#count(removed, -1)
+    if (removed.type === 'stroke') this.#tips.deleteBrush(removed.brush)
+    this.#redoStack.push(removed)
+    this.#renderer?.replay(this.#operations)
+    return true
+  }
 
+  redo(): boolean {
+    const operation = this.#redoStack.at(-1)
+    if (!operation || (operation.type === 'stroke' && !this.#tips.addBrush(operation.brush))) return false
+
+    // Redo restores a suffix of the same bounded history. New edits discard it.
+    this.#redoStack.pop()
+    this.#record(operation)
     this.#renderer?.replay(this.#operations)
     return true
   }
@@ -224,10 +216,40 @@ export class Drawing {
   clear(): boolean {
     this.finish()
     if (!this.canClear) return false
-    this.#operations.push({ type: 'clear' })
-    this.#penCount = 0
+    this.#redoStack.length = 0
+    this.#record({ type: 'clear' })
     this.#renderer?.replay(this.#operations)
     return true
+  }
+
+  #record(operation: PackedOperation): void {
+    this.#operations.push(operation)
+    this.#count(operation, 1)
+  }
+
+  #count(operation: PackedOperation, change: 1 | -1): void {
+    if (operation.type === 'fill') {
+      this.#sampleCount += change * operation.runs.length / 3
+      this.#penCount += change
+      this.#areaCount += change
+      return
+    }
+    if (operation.type === 'stroke') {
+      this.#sampleCount += change * operation.used / 3
+      if (operation.tool === 'pen') this.#penCount += change
+      if (operation.brush) this.#brushCount += change
+      if (operation.fill) this.#fillCount += change
+      if (hasAdvancedStroke(operation)) this.#advancedCount += change
+      return
+    }
+
+    this.#penCount = 0
+    if (change === 1) return
+    for (let index = this.#operations.length - 1; index >= 0; index--) {
+      const previous = this.#operations[index]
+      if (previous.type === 'clear') break
+      if (previous.type === 'fill' || previous.tool === 'pen') this.#penCount++
+    }
   }
 
   getDocument(): SketchDocument {
@@ -239,6 +261,7 @@ export class Drawing {
 
   loadDocument(value: unknown): void {
     const { operations, sampleCount, penCount, brushCount, fillCount, areaCount, advancedCount, tips } = readDocument(value)
+    this.#redoStack.length = 0
     this.#operations = operations
     this.#sampleCount = sampleCount
     this.#penCount = penCount
