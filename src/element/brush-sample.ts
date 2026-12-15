@@ -1,7 +1,8 @@
-import type { BrushPreset, BrushTip, Sample, Tool } from '../contract.js'
+import { surface, type BrushPreset, type BrushTip, type Sample, type Tool } from '../contract.js'
 import { usesMotion, correctStroke } from '../core/detail.js'
+import { orientation } from '../core/input.js'
 import { Renderer } from '../core/render.js'
-import type { PackedStroke } from '../core/model.js'
+import { supportsPressure, variesPressure, type PackedStroke } from '../core/model.js'
 
 interface TestPath { points: Sample[]; motion: number[] }
 const example: Sample[] = Array.from({ length: 101 }, (_, i) => {
@@ -24,7 +25,7 @@ export function renderSample(brush: BrushPreset, color: string, tool: Tool, test
   const { detail } = brush
   if (detail?.postCorrection) correctStroke(samples, detail.postCorrection)
   const pressures = path.map(p => p[2])
-  const sensitive = Math.max(...pressures) - Math.min(...pressures) >= .05
+  const sensitive = variesPressure(Math.min(...pressures), Math.max(...pressures))
   const motion = usesMotion(detail) ? new Float32Array(test?.motion ?? path.flatMap((_,i) => {
     const t = i / (path.length - 1)
     return [t, Math.sin(Math.PI * t), 180 * t - 90]
@@ -33,8 +34,9 @@ export function renderSample(brush: BrushPreset, color: string, tool: Tool, test
     type: 'stroke', tool, brush: { ...brush, seed: 173 }, color,
     size: Math.min(135, Math.sqrt(brush.size) * 9),
     samples, motion, used: samples.length,
-    pressureSensitive: sensitive && (brush.pressure || !!detail?.opacityPressure || !!detail?.densityPressure),
+    pressureSensitive: false,
   }
+  stroke.pressureSensitive = sensitive && supportsPressure(stroke)
   const renderer = new Renderer(context)
   if (tool === 'eraser' || brush.detail?.blend === 'destination-out') {
     renderer.replay([{ type: 'stroke', tool: 'pen', size: 300, color: '#526887',
@@ -58,27 +60,42 @@ export function testSurface(image: HTMLImageElement, refresh: () => void) {
     const rect = image.getBoundingClientRect()
     const clamp = (value: number) => Math.max(0, Math.min(1, value))
     const previous = path.points.at(-1)
+    const pen = e.pointerType === 'pen'
     path.points.push([clamp((e.clientX - rect.x) / rect.width), .5 + (clamp((e.clientY - rect.y) / rect.height) - .5) * 144 / 540,
-      e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : .5])
+      pen && e.pressure > 0 ? clamp(e.pressure) : .5])
     const [x,y] = path.points.at(-1)!
-    const distance = previous ? Math.hypot((x-previous[0])*1200, (y-previous[1])*900) : 0
-    const speed = clamp(distance / Math.max(1, e.timeStamp - lastTime) / 2)
-    const tilt = e.pointerType === 'pen' ? clamp(Math.hypot(e.tiltX, e.tiltY) / 90) : 0
-    path.motion.push(tilt, speed, Math.atan2(e.tiltY, e.tiltX) * 180 / Math.PI)
+    const distance = previous ? Math.hypot((x-previous[0]) * surface.width, (y-previous[1]) * surface.height) : 0
+    const elapsed = e.timeStamp - lastTime
+    const speed = distance ? clamp(distance / (elapsed > 0 ? elapsed : 16) / 2) : path.motion.at(-2) ?? 0
+    const { tilt, azimuth } = orientation(e, pen)
+    path.motion.push(tilt, speed, azimuth)
     lastTime = e.timeStamp
-    refresh()
   }
   image.onpointerdown = event => {
-    if (event.button || !event.isPrimary) return
+    if (pointer !== undefined || event.button || !event.isPrimary) return
     event.preventDefault()
     image.setPointerCapture(event.pointerId)
     pointer = event.pointerId
     path = { points: [], motion: [] }
     add(event)
+    refresh()
   }
-  image.onpointermove = add
-  image.onlostpointercapture = () => { pointer = undefined }
-  return { path: () => path, reset() { path = undefined; pointer = undefined; refresh() } }
+  image.onpointermove = event => {
+    if (event.pointerId !== pointer) return
+    const coalesced = event.getCoalescedEvents?.()
+    for (const sample of coalesced?.length ? coalesced : [event]) add(sample)
+    refresh()
+  }
+  image.onlostpointercapture = event => { if (pointer === event.pointerId) pointer = undefined }
+  return {
+    path: () => path,
+    reset() {
+      if (pointer !== undefined && image.hasPointerCapture(pointer)) image.releasePointerCapture(pointer)
+      path = undefined
+      pointer = undefined
+      refresh()
+    },
+  }
 }
 
 export async function imageMask(file: File, texture: boolean): Promise<BrushTip> {

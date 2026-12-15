@@ -2,6 +2,24 @@ import { detailDefaults, type BrushDetail, type BrushPreset } from '../contract.
 
 type Basic = 'size' | 'pressure' | 'opacity' | 'hardness' | 'angle' | 'spacing' | 'flow' | 'roundness' | 'stabilization'
 export type Key = Basic | Exclude<keyof BrushDetail, `${string}Curve`>
+export interface ResponseCurve {
+  key: Extract<keyof BrushDetail, `${string}Curve`>
+  strength: 'pressure' | 'sizeTilt' | 'opacityPressure' | 'opacityTilt' | 'densityPressure' | 'densityTilt' | 'thicknessPressure'
+  title: string
+}
+
+const responseCurves: readonly ResponseCurve[] = [
+  { key: 'pressureCurve', strength: 'pressure', title: 'Size pressure curve' },
+  { key: 'sizeTiltCurve', strength: 'sizeTilt', title: 'Size tilt curve' },
+  { key: 'opacityPressureCurve', strength: 'opacityPressure', title: 'Opacity pressure curve' },
+  { key: 'opacityTiltCurve', strength: 'opacityTilt', title: 'Opacity tilt curve' },
+  { key: 'densityPressureCurve', strength: 'densityPressure', title: 'Density pressure curve' },
+  { key: 'densityTiltCurve', strength: 'densityTilt', title: 'Density tilt curve' },
+  { key: 'thicknessPressureCurve', strength: 'thicknessPressure', title: 'Thickness pressure curve' },
+]
+
+export const curveFor = (key: Key) => responseCurves.find(curve => curve.strength === key)
+
 export interface Field {
   key: Key
   title: string
@@ -22,7 +40,8 @@ export const sections: Section[] = [
     check('minPixel', 'At least 1 pixel', 'Keep fine lines from disappearing at low pressure.'),
     check('pressure', 'Size by pressure', 'Use the curve below when your pen reports varying pressure. Mouse and touch keep a steady size.'),
     range('minSize', 'Minimum size', 'Smallest diameter as a fraction of the selected size at light pressure.'),
-    range('sizeTilt', 'Size by tilt', 'Vary the diameter as a pen tilts away from upright. Requires tilt input.'),
+    range('sizeTilt', 'Size by tilt', 'Set how strongly the tilt curve changes the diameter. Requires pen tilt input.'),
+    range('sizeTiltMax', 'Max size by tilt', 'Set the upper diameter limit when the tilt curve is active.', 100, 200),
     range('sizeSpeed', 'Size by velocity', 'Reduce the diameter of fast strokes.'),
     range('sizeRandom', 'Random size', 'Vary the diameter from one impression to the next.'),
   ] },
@@ -33,8 +52,8 @@ export const sections: Section[] = [
     range('paint', 'Amount of paint', 'Balance foreground pigment against color picked up from the drawing.'),
     range('paintDensity', 'Density of paint', 'Control how strongly mixed paint covers the surface.'),
     range('stretch', 'Color stretch', 'Carry sampled pigment farther along a stroke.'),
-    range('opacityPressure', 'Opacity by pressure', 'Make light pen strokes more transparent.'),
-    range('opacityTilt', 'Opacity by tilt', 'Vary opacity with the angle of a supported pen.'),
+    range('opacityPressure', 'Opacity by pressure', 'Set how strongly the pressure curve changes stroke opacity.'),
+    range('opacityTilt', 'Opacity by tilt', 'Set how strongly the tilt curve changes stroke opacity. Requires pen tilt input.'),
     range('opacitySpeed', 'Opacity by velocity', 'Vary opacity with drawing speed.'),
     range('opacityRandom', 'Random opacity', 'Vary opacity between brush impressions.'),
   ] },
@@ -53,6 +72,7 @@ export const sections: Section[] = [
   { name: 'Brush tip', subsection: true, fields: [
     range('hardness', 'Hardness', 'Soften the outer edge of each impression.'),
     range('roundness', 'Roundness', 'Set the thickness of the tip across its short axis.', 1),
+    range('thicknessPressure', 'Thickness by pressure', 'Set how strongly the pressure curve changes thickness across the short axis.'),
     range('angle', 'Angle', 'Rotate the tip around its center.', -180, 180, '°'),
     select('angleMode', 'Angle dynamics', 'Align the tip with the stroke direction or pen azimuth, or scatter the orientation.', 'fixed','direction','pen','random'),
     range('angleRandom', 'Random angle', 'Allow the angle to vary by this many degrees.', 0, 180, '°'),
@@ -60,7 +80,9 @@ export const sections: Section[] = [
     check('flipY', 'Flip vertically', 'Mirror an asymmetric material top to bottom.'),
     range('flow', 'Flow', 'Brush density controls how much ink each impression deposits.', 1),
     check('densityGap', 'Adjust density by gap', 'Compensate for changing overlap as the interval changes.'),
-    range('densityPressure', 'Density by pressure', 'Reduce the ink per impression at lighter pen pressure.'),
+    range('densityPressure', 'Density by pressure', 'Set how strongly the pressure curve changes ink deposited per impression.'),
+    range('densityTilt', 'Density by tilt', 'Set how strongly the tilt curve changes ink per impression. Requires pen tilt input.'),
+    range('densitySpeed', 'Density by velocity', 'Reduce the ink per impression as drawing speed increases.'),
     range('densityRandom', 'Random density', 'Vary the amount of ink on individual impressions.'),
   ] },
   { name: 'Spraying effect', subsection: true, fields: [

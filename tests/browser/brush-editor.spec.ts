@@ -88,6 +88,77 @@ test('live test strokes, pressure points, property eyes and saved defaults belon
   await expect(prop(page).getByRole('checkbox', { name: 'Adjust by speed' })).toHaveCount(0)
 })
 
+test('independent pen response curves enable their own dynamics and persist on new strokes', async ({ page }) => {
+  await open(page)
+  const win = editor(page)
+  const band = win.getByAltText('Brush preview')
+  const expand = (name: string) => win.locator('summary').getByText(name, { exact: true }).click()
+  const point = (curve: string, input: string) => win.getByRole('group', { name: curve, exact: true })
+    .getByRole('slider', { name: 'Output at ' + input, exact: true })
+
+  await win.getByRole('checkbox', { name: 'Size by pressure' }).uncheck()
+  await expect(band).toHaveAttribute('src', /^data:image/)
+  const before = await band.getAttribute('src')
+  await point('Size pressure curve', '50% pressure').press('Shift+ArrowDown')
+  await expect(win.getByRole('checkbox', { name: 'Size by pressure' })).toBeChecked()
+  await expect(band).not.toHaveAttribute('src', before!)
+  await set(page, 'Max size by tilt', 150)
+  await expand('Size tilt curve')
+  await point('Size tilt curve', 'horizontal tilt (90°)').press('End')
+  await expect(win.getByRole('slider', { name: 'Size by tilt', exact: true })).toHaveValue('0')
+
+  await category(page, 'Ink')
+  await set(page, 'Opacity by tilt', 35)
+  await expand('Opacity tilt curve')
+  await point('Opacity tilt curve', 'upright tilt (0°)').press('Shift+ArrowDown')
+  await expect(win.getByRole('slider', { name: 'Opacity by tilt', exact: true })).toHaveValue('35')
+  await expand('Opacity pressure curve')
+  await point('Opacity pressure curve', '25% pressure').press('ArrowUp')
+  await expect(win.getByRole('slider', { name: 'Opacity by pressure', exact: true })).toHaveValue('100')
+
+  await category(page, 'Brush tip')
+  await set(page, 'Density by velocity', 42)
+  await expand('Thickness pressure curve')
+  await point('Thickness pressure curve', '50% pressure').press('Home')
+  await expand('Density pressure curve')
+  await point('Density pressure curve', '75% pressure').press('End')
+  await expand('Density tilt curve')
+  const tiltPlot = win.getByRole('group', { name: 'Density tilt curve', exact: true }).locator('.curve-plot')
+  await tiltPlot.scrollIntoViewIfNeeded()
+  const { x, y, width, height } = (await tiltPlot.boundingBox())!
+  await page.mouse.move(x + width / 2, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + width / 2, y + height + 20)
+  await page.mouse.up()
+  const middle = point('Density tilt curve', '45° tilt')
+  await expect(middle).toHaveAttribute('aria-valuenow', '0')
+  await middle.press('Shift+ArrowUp')
+  await expect(win.getByRole('slider', { name: 'Thickness by pressure', exact: true })).toHaveValue('100')
+  await expect(win.getByRole('slider', { name: 'Density by tilt', exact: true })).toHaveValue('100')
+
+  await category(page, 'Ink')
+  await expand('Opacity pressure curve')
+  await expect(point('Opacity pressure curve', '25% pressure')).toHaveAttribute('aria-valuetext', '26% output')
+  await close(page)
+  await line(page)
+  expect((await snapshot(page)).operations[0]).toMatchObject({ brush: { pressure: true, detail: {
+    pressureCurve: [0, 25, 40, 75, 100],
+    sizeTiltMax: 150,
+    sizeTiltCurve: [100, 75, 50, 25, 100],
+    opacityPressure: 100,
+    opacityPressureCurve: [0, 26, 50, 75, 100],
+    opacityTilt: 35,
+    opacityTiltCurve: [90, 75, 50, 25, 0],
+    densityPressure: 100,
+    densityPressureCurve: [0, 25, 50, 100, 100],
+    densityTilt: 100,
+    densityTiltCurve: [100, 75, 10, 25, 0],
+    densitySpeed: 42,
+    thicknessPressure: 100,
+    thicknessPressureCurve: [0, 25, 0, 75, 100],
+  } } })
+})
+
 test('spray, texture, dual tips, jitter, motion, taper and watercolor replay identically after a document round trip', async ({ page }) => {
   await open(page)
   await set(page, 'Brush size', 80)

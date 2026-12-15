@@ -1,7 +1,7 @@
 import { detailDefaults, type BrushDetail, type BrushPreset, type BrushTip, type SketchletCanvas } from '../contract.js'
-import { fields, quickKeys, readField, sections, setDetail, type Field, type Key } from './brush-fields.js'
+import { curveFor, fields, quickKeys, readField, sections, setDetail, type Field, type Key } from './brush-fields.js'
 import { imageMask, renderSample, testSurface } from './brush-sample.js'
-import { pressureCurve } from './pressure-curve.js'
+import { responseCurve } from './pressure-curve.js'
 import { enhanceSliders, syncSlider } from './sliders.js'
 
 export const wrench = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l3 3 5-5a6 6 0 0 1-7.5 8L6 21.5a2.5 2.5 0 0 1-3.5-3.5L11 9.5A6 6 0 0 1 19 2z"/></svg>'
@@ -9,7 +9,10 @@ const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 
 const labels: Record<string,string> = { 'source-over':'Normal', 'destination-out':'Erase', 'destination-over':'Behind', lighter:'Add', pen:'Pen direction', direction:'Direction of line' }
 const optionName = (s: string) => labels[s] ?? s[0].toUpperCase() + s.slice(1).replaceAll('-', ' ')
 const maskKey = { shape: 'tip', texture: 'textureTip', dualShape: 'dualTip' } as const
-const presetFields = sections.slice(4,14).flatMap(s => s.fields).map(field => field.key)
+const presetFields = sections.slice(4,14).flatMap(s => s.fields.flatMap(({ key }) => {
+  const curve = curveFor(key)
+  return curve ? [key, curve.key] : [key]
+}))
 
 function draggable(box: HTMLElement, bar: HTMLElement) {
   let start: { x: number; y: number; left: number; top: number } | undefined
@@ -27,7 +30,7 @@ function draggable(box: HTMLElement, bar: HTMLElement) {
 }
 
 export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: () => BrushPreset,
-  library: () => BrushPreset[], setSize: (n: number) => void, updatePreview: () => void,
+  library: () => BrushPreset[], setSize: (n: number) => void, updatePreview: (item?: BrushPreset) => void,
   reset: () => void, save: () => void) {
   const win = document.createElement('div')
   win.className = 'brush-editor'
@@ -76,19 +79,22 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
   let returnTo: HTMLElement | null
   let renderId = 0
   let lastSample = ''
-  function refresh() {
+  let exampleDirty = true
+  function refresh(settingsChanged = false) {
+    exampleDirty ||= settingsChanged
     if (renderId || !host.isConnected) return
     renderId = requestAnimationFrame(() => {
       renderId = 0
       if (!host.isConnected) return
       const item = current()
-      const path = scratch.path()
-      if (!win.hidden && path) {
-        sample.src = renderSample(item, host.color, host.tool, path)
-        return
+      if (exampleDirty) {
+        small.src = renderSample(item, host.color, host.tool)
+        exampleDirty = false
       }
-      small.src = renderSample(item, host.color, host.tool)
-      if (!win.hidden) sample.src = small.src
+      if (!win.hidden) {
+        const path = scratch.path()
+        sample.src = path ? renderSample(item, host.color, host.tool, path) : small.src
+      }
     })
   }
   const scratch = testSurface(sample, refresh)
@@ -100,7 +106,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
   function changed() {
     status.textContent = ''
     syncValues()
-    refresh()
+    refresh(true)
   }
   function apply(field: Field, value: string | number | boolean) {
     if (host.disabled) return
@@ -293,7 +299,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
           const k = key as keyof BrushDetail
           if (item.detail) delete item.detail[k]
           if (from.detail?.[k] !== undefined) setDetail(item, k, from.detail[k])
-        } else Object.assign(item, { [key]: readField(from, key) })
+        } else Object.assign(item, { [key]: readField(from, key as Key) })
       }
       if (from.extraTips) item.extraTips = from.extraTips
       else delete item.extraTips
@@ -314,12 +320,19 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     if (section.name.startsWith('2 - ') && !current().detail?.dual && section.name !== '2 - Brush shape') {
       body.append(aux('Enable dual brush', () => { setDetail(current(), 'dual', true); rebuild() }))
     }
-    for (const field of section.fields) body.append(fieldRow(field, true))
+    for (const field of section.fields) {
+      body.append(fieldRow(field, true))
+      const curve = curveFor(field.key)
+      if (!curve) continue
+      const item = current()
+      const editor = responseCurve(item, curve, changed, () => updatePreview(item))
+      const describe = () => helpText(curve.title,
+        'Drag a point or use the arrow keys to change its output. Hold Shift for 10% steps.')
+      editor.onmouseenter = describe
+      editor.addEventListener('focusin', describe)
+      body.append(editor)
+    }
     switch (section.name) {
-      case 'Brush Size':
-        explain('Pressure curve · Drag the points or use the arrow keys to change pen response.')
-        body.append(pressureCurve(current(), () => { changed(); updatePreview() }))
-        break
       case 'Brush shape': material('shape'); copyShape(); break
       case 'Brush tip': material('shape'); break
       case '2 - Brush tip': material('dualShape'); break
@@ -355,6 +368,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
       buildQuick()
       if (!win.hidden) showSection()
       scratch.reset()
+      refresh(true)
       status.textContent = ''
     }
     title.textContent = quick.querySelector('strong')!.textContent = item.name
@@ -362,7 +376,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     if (lastSample !== signature) {
       lastSample = signature
       syncValues()
-      refresh()
+      refresh(true)
     }
   }
   function close() {

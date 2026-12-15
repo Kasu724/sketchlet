@@ -70,22 +70,37 @@ export const editorStyles = `
 .editor-body .aux { margin:6px 4px 2px 0 }
 .editor-body .note { display:block; margin-top:6px; color:#e8c797; overflow-wrap:anywhere }
 .editor-body .mask-tools { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:4px 0 }
-.editor-body .curve { margin:10px 0 0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center }
-.curve .chart { display:block; width:100%; height:97px; touch-action:none; cursor:crosshair; border:1px solid #727681;
- background-color:#2a2c31; background-image:linear-gradient(to right,#ffffff1c 1px,transparent 1px),linear-gradient(to bottom,#ffffff1c 1px,transparent 1px); background-size:25% 25%;
- stroke:#b0cfff; stroke-width:1.4; overflow:visible }
-.chart circle { fill:#dae6fc; stroke:#354961; cursor:ns-resize }
-.chart circle:focus-visible { fill:white; stroke:#7daaf6; outline:none }
+.curve { margin:2px 0 4px 29px }
+.curve summary { padding:3px 5px; min-height:24px; border-radius:2px; cursor:pointer; color:#dce8fc }
+.curve summary:hover, .curve[open] summary { background:#37393f }
+.curve-layout { display:grid; grid-template-columns:max-content minmax(0,1fr); font-size:11px; color:#d6d9e0 }
+.curve-output { display:flex; flex-direction:column; justify-content:space-between; padding:5px 5px 5px 0; text-align:right }
+.curve .chart { position:relative; height:88px; touch-action:none; cursor:crosshair;
+  border:1px solid #727681; border-radius:2px; background:#2a2c31 }
+.curve-plot { position:absolute; inset:11px; border-inline-end:1px solid #ffffff27; border-block-end:1px solid #ffffff27;
+  background-image:linear-gradient(to right,#ffffff27 1px,transparent 1px),linear-gradient(to bottom,#ffffff27 1px,transparent 1px);
+  background-size:25% 25% }
+.curve-plot svg { display:block; width:100%; height:100%; overflow:visible }
+.curve-plot polyline { fill:none; vector-effect:non-scaling-stroke }
+.curve-baseline { stroke:#9da4b1; stroke-dasharray:3 3 }
+.curve-line { stroke:#b0cfff; stroke-width:1.5 }
+.curve-point { position:absolute; width:22px; height:22px; transform:translate(-50%,-50%); border-radius:50%;
+  display:grid; place-items:center; cursor:ns-resize }
+.curve-point::after { content:''; width:8px; height:8px; border-radius:50%; background:#dae6fc; border:1px solid #354961 }
+.curve-point:focus, .curve-point:hover { outline:2px solid var(--blue); outline-offset:-3px }
+.curve-axis { grid-column:2; display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:4px; padding:2px 3px }
+.curve-actions { grid-column:2; display:flex; flex-wrap:wrap; gap:4px }
+.curve-actions button { min-height:24px }
 .mask-list { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 }
 .mask-list button { min-width:40px; padding:2px; background:#35383e; border-color:#676971 }
 .mask-list img { display:block; height:30px; width:36px; object-fit:contain; margin:auto }
 .mask-list button:hover { background:#546781 }
-.curve-actions { display:grid; gap:4px }
 @media (pointer:coarse) {
   /* Leave room for the pane resize handle beside the steppers. */
   .quick-fields { padding-right:10px }
   .brush-line .slider-steps { grid-template-rows:repeat(2,15px) }
   .brush-line { min-height:30px }
+  .curve summary, .curve-actions button { min-height:30px }
 }
 @container (max-width:600px) {
   .editor-main { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
@@ -96,6 +111,7 @@ export const editorStyles = `
   .editor-help { min-height:50px; font-size:11px; padding:5px 8px }
   .editor-body { padding:6px }
   .editor-body .brush-line { column-gap:5px }
+  .curve { margin-inline-start:28px }
 }
 @container (max-height:480px) {
   .editor-help { display:none }

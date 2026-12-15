@@ -1,61 +1,106 @@
 import { detailDefaults, type BrushPreset } from '../contract.js'
-import { setDetail } from './brush-fields.js'
+import { setDetail, type ResponseCurve } from './brush-fields.js'
 
-export function pressureCurve(brush: BrushPreset, update: () => void) {
-  const block = document.createElement('div')
+const soft = [0, 50, 73, 90, 100]
+const firm = [0, 8, 26, 58, 100]
+
+export function responseCurve(brush: BrushPreset, { key, title, strength }: ResponseCurve,
+  update: () => void, commit: () => void) {
+  const block = document.createElement('details')
   block.className = 'curve'
-  const values = () => brush.detail?.pressureCurve ?? detailDefaults.pressureCurve
-  block.innerHTML = `<svg class="chart" viewBox="0 0 200 100" preserveAspectRatio="none" aria-label="Pen pressure curve">
-    <path d="M0 100L200 0" stroke="#ffffff45" stroke-dasharray="3 3"/>
-    <polyline/>
-    ${values().map((_, i) => `<circle tabindex="0" role="slider" aria-label="Output at ${i * 25}% pressure"
-      aria-valuemin="0" aria-valuemax="100" aria-orientation="vertical" cx="${i * 50}" r="3.6"/>`).join('')}
-    </svg><div class="curve-actions"><button>Linear</button><button>Soft</button><button>Firm</button></div>`
-  const chart = block.querySelector('svg')!
-  const points = [...chart.querySelectorAll('circle')]
+  block.open = key === 'pressureCurve'
+  const tilt = key.endsWith('TiltCurve')
+  const baseline = detailDefaults[key]
+  const values = () => brush.detail?.[key] ?? baseline
+  const vertex = (value: number, index: number) => `${index * 25},${100 - value}`
+  const inputName = (index: number) => {
+    if (!tilt) return `${index * 25}% pressure`
+    if (index === 0) return 'upright tilt (0°)'
+    if (index === 4) return 'horizontal tilt (90°)'
+    return `${index * 22.5}° tilt`
+  }
+  block.innerHTML = `<summary>${title}</summary>
+    <div class="curve-layout" role="group" aria-label="${title}" dir="ltr">
+      <div class="curve-output" aria-hidden="true"><span>100%</span><span>0%</span></div>
+      <div class="chart">
+        <div class="curve-plot">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <polyline class="curve-baseline" points="${baseline.map(vertex).join(' ')}"/>
+            <polyline class="curve-line"/>
+          </svg>
+          ${baseline.map((_, i) => `<div class="curve-point" tabindex="0" role="slider"
+            aria-label="Output at ${inputName(i)}" aria-valuemin="0" aria-valuemax="100"
+            aria-orientation="vertical" style="left:${i * 25}%"></div>`).join('')}
+        </div>
+      </div>
+      <div class="curve-axis" aria-hidden="true">
+        ${tilt ? '<span>Upright (0°)</span><span>Horizontal (90°)</span>' : '<span>0% pressure</span><span>100% pressure</span>'}
+      </div>
+      <div class="curve-actions">
+        <button type="button">Linear</button>
+        ${tilt ? '' : '<button type="button">Soft</button><button type="button">Firm</button>'}
+      </div>
+    </div>`
+  const chart = block.querySelector<HTMLElement>('.chart')!
+  const plot = chart.querySelector<HTMLElement>('.curve-plot')!
+  const line = plot.querySelector('.curve-line')!
+  const points = [...plot.querySelectorAll<HTMLElement>('.curve-point')]
   const render = () => {
-    chart.querySelector('polyline')!.setAttribute('points', values().map((v,i) => i * 50 + ',' + (100-v)).join(' '))
-    points.forEach((p,i) => {
-      p.setAttribute('cy', String(100 - values()[i]))
-      p.setAttribute('aria-valuenow', String(values()[i]))
+    const curve = values()
+    line.setAttribute('points', curve.map(vertex).join(' '))
+    points.forEach((point, i) => {
+      point.style.top = `${100 - curve[i]}%`
+      point.setAttribute('aria-valuenow', String(curve[i]))
+      point.setAttribute('aria-valuetext', curve[i] + '% output')
     })
   }
   function apply(curve: number[]) {
-    brush.pressure = true
-    setDetail(brush, 'pressureCurve', [...curve])
+    if (strength === 'pressure') brush.pressure = true
+    else {
+      const expandsWithTilt = strength === 'sizeTilt' && (brush.detail?.sizeTiltMax ?? 100) > 100
+      if (!brush.detail?.[strength] && !expandsWithTilt) setDetail(brush, strength, 100)
+    }
+    setDetail(brush, key, [...curve])
     render()
     update()
   }
-  function adjust(i: number, value: number) {
+  function adjust(index: number, value: number) {
     const next = [...values()]
-    next[i] = Math.max(0, Math.min(100, Math.round(value)))
+    next[index] = Math.max(0, Math.min(100, Math.round(value)))
     apply(next)
   }
-  points.forEach((p,i) => {
-    p.onkeydown = event => {
+  points.forEach((point, index) => {
+    point.onkeydown = event => {
+      const value = values()[index]
       const step = event.shiftKey ? 10 : 1
-      const delta = ({ ArrowUp: step, ArrowDown: -step, ArrowLeft: -step, ArrowRight: step } as Record<string, number>)[event.key]
-      if (!delta) return
+      const next = {
+        ArrowUp: value + step, ArrowDown: value - step, ArrowLeft: value - step, ArrowRight: value + step,
+        Home: 0, End: 100,
+      } as Record<string, number>
+      if (!Object.hasOwn(next, event.key) || event.altKey || event.ctrlKey || event.metaKey) return
       event.preventDefault()
-      adjust(i, values()[i] + delta)
+      adjust(index, next[event.key])
+      commit()
     }
   })
   let selected = 0
+  const plotValue = (event: PointerEvent, rect: DOMRect) => (rect.bottom - event.clientY) / rect.height * 100
   chart.onpointerdown = event => {
     if (!event.isPrimary || event.button) return
     event.preventDefault()
-    const rect = chart.getBoundingClientRect()
+    const rect = plot.getBoundingClientRect()
     selected = Math.max(0, Math.min(4, Math.round(4 * (event.clientX - rect.left) / rect.width)))
     chart.setPointerCapture(event.pointerId)
-    adjust(selected, (rect.bottom - event.clientY) / rect.height * 100)
+    points[selected].focus({ preventScroll: true })
+    adjust(selected, plotValue(event, rect))
   }
   chart.onpointermove = event => {
     if (!chart.hasPointerCapture(event.pointerId)) return
-    const rect = chart.getBoundingClientRect()
-    adjust(selected, (rect.bottom - event.clientY) / rect.height * 100)
+    adjust(selected, plotValue(event, plot.getBoundingClientRect()))
   }
-  const curves = [detailDefaults.pressureCurve, [0,50,73,90,100], [0,8,26,58,100]]
-  block.querySelectorAll('button').forEach((button, i) => { button.onclick = () => apply(curves[i]) })
+  chart.onlostpointercapture = commit
+  const presets = [baseline, soft, firm]
+  block.querySelectorAll('button').forEach((button, i) => { button.onclick = () => { apply(presets[i]); commit() } })
   render()
   return block
 }
