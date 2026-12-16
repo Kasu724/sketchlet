@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   await page.mouse.down()
   await page.mouse.move(box.x + box.width * .7, box.y + box.height * .7)
   await page.mouse.up()
-  await button(page, 'Blue').click()
+  await host(page).evaluate((el: SketchletCanvas) => { el.color = '#2855d9' })
   await host(page).locator('.rail [data-id=fill]').click()
 })
 

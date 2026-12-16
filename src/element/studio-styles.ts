@@ -57,7 +57,6 @@ canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio
 [role=tab]:hover { background:#50535b; color:white }
 [role=tab][aria-selected=true] { color:white; background:var(--surface); border-top-color:#9eb9df }
 .color-panel { display:flex; flex-direction:column }
-.color-panel > :is(.readout,.swatches) { flex:none }
 .wheel-space { width:min(95%, max(155px, 31cqh)); aspect-ratio:1; min-height:155px; margin:7px auto 0;
   container-type:size; display:grid; place-items:center; overflow:clip; overflow-clip-margin:2px }
 .wheel { width:min(100cqw, 100cqh); aspect-ratio:1; position:relative; border-radius:50%;
@@ -72,9 +71,12 @@ canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio
 input[type=color] { font-size:0; left:0; bottom:5%; border-color:#abc8f4; appearance:none }
 input[type=color]::-webkit-color-swatch-wrapper { padding:0 }
 input[type=color]::-webkit-color-swatch { border:none }
-.readout, .swatches, .size-control, .imports, .properties div { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 9px }
-.readout { font-size:11px; white-space:pre; font-variant-numeric:tabular-nums }
-.readout input { width:67px }
+.readout, .size-control, .imports, .properties div { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 9px }
+.readout { flex:none; flex-wrap:wrap; font-size:11px }
+.color-value, .rgb, .rgb label { display:flex; align-items:center; gap:4px }
+.color-value input { width:60px }
+.rgb input { width:calc(3ch + 8px); padding-inline:3px; text-align:center; appearance:textfield }
+.rgb input::-webkit-inner-spin-button, .rgb input::-webkit-outer-spin-button { appearance:none; margin:0 }
 .readout .transparent-ink {
   flex:none; min-height:16px; width:30px; border:1px solid #24262a;
   background:repeating-conic-gradient(#fff 0 25%,#999ca3 25% 50%) 0 0/8px 8px;
@@ -82,9 +84,6 @@ input[type=color]::-webkit-color-swatch { border:none }
 .transparent-ink:hover { outline:1px solid white }
 .transparent-ink[aria-pressed=true] { box-shadow:0 0 0 2px var(--blue) }
 [data-id=layers] { display:none }
-.swatches { padding:0 9px 6px; gap:4px }
-.swatches button { flex:1; min-height:17px; border-color:#25262977 }
-.swatches button[aria-pressed=true] { box-shadow:0 0 0 1px #fff }
 .presets { min-height:100% }
 .list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
 .list button { height:clamp(32px, 5cqh, 48px); display:block; border-radius:0; border-right-color:#292a2e; border-bottom-color:#292a2e;

@@ -253,7 +253,7 @@ The tag is typed as `SketchletCanvas`. Boolean `disabled` reflects attribute pre
 | penSize | 6 | 0.7–2000 |
 | eraserSize | 36 | 0.7–2000 |
 
-Sizes are diameters in document units. The entire sketch scales with its container. Changes affect future strokes only. Invalid property assignments for these settings throw TypeError or RangeError. The palette offers Ink, Blue, Teal, Red, Amber and Violet plus a custom picker.
+Sizes are diameters in document units. The entire sketch scales with its container. Changes affect future strokes only. Invalid property assignments for these settings throw TypeError or RangeError. In **Color**, use the wheel, color picker, hex field or individual RGB values. Click a channel to enter a value from 0 to 255. Press Enter to apply it or Escape to cancel.
 
 - `setDisabled(boolean)` locks or unlocks user controls and drawing. Host methods still work. Locking or disconnecting completes any active stroke. Reattaching the same instance retains state.
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.

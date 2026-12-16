@@ -1,4 +1,4 @@
-import { palette, type SketchletCanvas } from '../contract.js'
+import type { SketchletCanvas } from '../contract.js'
 
 function rgb(hex: string) {
   return [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16))
@@ -27,30 +27,34 @@ export function colorPanel(host: SketchletCanvas) {
       </div>
     </div>
     <div class="readout">
-      <button type="button" class="transparent-ink" title="Transparent ink (C)" aria-label="Transparent ink" aria-pressed="false"></button>
-      <input type="text" maxlength="7" spellcheck="false" aria-label="Hex color">
-      <output></output>
-    </div>
-    <div class="swatches">${Object.entries({ ...palette, White: '#ffffff', Black: '#000000' }).map(([name, value]) =>
-      '<button title="' + name + '" aria-label="' + name + '" data-color="' + value + '" style="background:' + value + '"></button>').join('')}
+      <div class="color-value">
+        <button type="button" class="transparent-ink" title="Transparent ink (C)" aria-label="Transparent ink" aria-pressed="false"></button>
+        <input type="text" maxlength="7" spellcheck="false" aria-label="Hex color">
+      </div>
+      <div class="rgb">
+        <label>R <input type="number" min="0" max="255" step="1" aria-label="Red"></label>
+        <label>G <input type="number" min="0" max="255" step="1" aria-label="Green"></label>
+        <label>B <input type="number" min="0" max="255" step="1" aria-label="Blue"></label>
+      </div>
     </div>`
   const hue = content.querySelector<HTMLElement>('.hue')!
   const square = content.querySelector<HTMLElement>('.sv')!
   const pointer = square.querySelector('i')!
   const input = content.querySelector<HTMLInputElement>('input[type=color]')!
   const hex = content.querySelector<HTMLInputElement>('input[type=text]')!
-  const output = content.querySelector('output')!
+  const channels = content.querySelectorAll<HTMLInputElement>('.rgb input')
   const back = content.querySelector<HTMLButtonElement>('.back')!
   const ink = content.querySelector<HTMLButtonElement>('.transparent-ink')!
   const transparent = () => ink.getAttribute('aria-pressed') === 'true'
   const useColor = () => ink.setAttribute('aria-pressed', 'false')
   const toggle = () => { ink.setAttribute('aria-pressed', String(!transparent())); sync() }
-  const swatches = content.querySelectorAll<HTMLButtonElement>('[data-color]')
+  let editing: HTMLInputElement | undefined
   let h = 0, s = 0, v = 0, last = '', secondary = '#ffffff'
 
   function sync() {
     const color = host.color
-    const [r, g, b] = rgb(color)
+    const values = rgb(color)
+    const [r, g, b] = values
     if (last !== color) {
       const max = Math.max(r, g, b)
       const diff = max - Math.min(r, g, b)
@@ -69,9 +73,12 @@ export function colorPanel(host: SketchletCanvas) {
     pointer.style.left = s * 100 + '%'
     pointer.style.top = (1 - v) * 100 + '%'
     input.value = hex.value = color
-    output.textContent = 'R ' + r + '   G ' + g + '   B ' + b
+    if (host.disabled || !editing?.matches(':focus')) editing = undefined
+    channels.forEach((field, index) => {
+      const value = String(values[index])
+      if (field !== editing && field.value !== value) field.value = value
+    })
     back.style.background = secondary
-    for (const swatch of swatches) swatch.setAttribute('aria-pressed', String(!transparent() && swatch.dataset.color === color))
   }
 
   function commit() {
@@ -119,6 +126,40 @@ export function colorPanel(host: SketchletCanvas) {
     else hex.value = host.color
   }
   hex.onkeydown = event => { if (event.key === 'Enter') hex.blur() }
-  for (const button of swatches) button.onclick = () => { host.color = button.dataset.color! }
+  channels.forEach((field, index) => {
+    field.onfocus = () => field.select()
+    // Keep the first click from placing the caret inside the selected number.
+    field.onpointerdown = event => {
+      if (event.button || !event.isPrimary || field.matches(':focus')) return
+      event.preventDefault()
+      field.focus()
+    }
+    field.oninput = () => { editing = field }
+    field.onblur = () => {
+      if (editing !== field) return
+      editing = undefined
+      const value = field.valueAsNumber
+      const values = rgb(host.color)
+      if (host.disabled || !Number.isFinite(value)) {
+        field.value = String(values[index])
+        return
+      }
+      values[index] = Math.min(255, Math.max(0, Math.round(value)))
+      host.color = '#' + values.map(channel => channel.toString(16).padStart(2, '0')).join('')
+    }
+    field.onkeydown = event => {
+      if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+      event.preventDefault()
+      if (event.key === 'Escape') {
+        editing = undefined
+        field.value = String(rgb(host.color)[index])
+      }
+      field.blur()
+    }
+  })
+  host.addEventListener('pointerdown', event => {
+    // Begin the next drawing or wheel gesture with the color from the pending field.
+    if (editing && !event.composedPath().includes(editing.parentElement!)) editing.blur()
+  }, { capture: true })
   return { label: 'Color', content, sync, swap, ink, transparent, toggle, useColor }
 }

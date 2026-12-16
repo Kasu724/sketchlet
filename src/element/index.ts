@@ -1,4 +1,4 @@
-import { palette, sizes, type ChangeDetail, type ExportOptions, type SketchletCanvas, type Tool } from '../contract.js'
+import { defaultColor, sizes, type ChangeDetail, type ExportOptions, type SketchletCanvas, type Tool } from '../contract.js'
 import { Drawing } from '../core/drawing.js'
 import { hexColor } from '../core/model.js'
 import { Input } from '../core/input.js'
@@ -17,7 +17,7 @@ export function createElementClass(): CustomElementConstructor {
 
     #historyRevision = 0
     #tool: Tool = 'pen'
-    #color: string = palette.Ink
+    #color: string = defaultColor
     #penSize: number = sizes.pen.initial
     #eraserSize: number = sizes.eraser.initial
     #canvas = this.ownerDocument.createElement('canvas')

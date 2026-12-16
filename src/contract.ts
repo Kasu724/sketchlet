@@ -3,10 +3,7 @@ export const sizes = {
   pen: { min: 1, max: 48, initial: 6 },
   eraser: { min: 4, max: 120, initial: 36 },
 } as const
-export const palette = {
-  Ink: '#202532', Blue: '#2855d9', Teal: '#00786e',
-  Red: '#ce3649', Amber: '#dc8414', Violet: '#8246c7',
-} as const
+export const defaultColor = '#202532'
 export const maxOperations = 10000
 export const maxSamples = 1000000
 

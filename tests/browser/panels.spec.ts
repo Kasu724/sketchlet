@@ -342,10 +342,20 @@ test('the wheel shrinks before scrolling and grows back with its panel', async (
   expect(smaller).toBeLessThan(initial)
   expect(smaller).toBeGreaterThan(155)
   expect(await overflow()).toEqual([0, 0])
-  const swatches = await box(content.locator('.swatches'))
-  expect(swatches.y + swatches.height).toBeLessThanOrEqual((await box(panel)).y + (await box(panel)).height)
+  const readout = await box(content.locator('.readout'))
+  expect(readout.y + readout.height).toBeLessThanOrEqual((await box(panel)).y + (await box(panel)).height)
   expect(await resizeTo(210)).toBeCloseTo(155, 0)
   expect((await overflow())[1]).toBeGreaterThan(0)
   expect(await resizeTo(380)).toBeCloseTo(initial, 0)
   expect(await overflow()).toEqual([0, 0])
+
+  const dock = workspace(page).locator('.dock.left')
+  const edge = dock.locator(':scope > [data-edge=e]')
+  const handle = await box(edge)
+  await dragAt(page, edge, handle.x + handle.width / 2 + 205 - (await box(dock)).width, handle.y + handle.height / 2)
+  expect((await box(dock)).width).toBeCloseTo(205, 0)
+  expect(await overflow()).toEqual([0, 0])
+  for (const name of ['Red', 'Green', 'Blue']) {
+    await expect(content.getByRole('spinbutton', { name })).toBeInViewport({ ratio: 1 })
+  }
 })
