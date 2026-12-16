@@ -74,6 +74,7 @@ export const editorStyles = `
 .curve summary { padding:3px 5px; min-height:24px; border-radius:2px; cursor:pointer; color:#dce8fc }
 .curve summary:hover, .curve[open] summary { background:#37393f }
 .curve-layout { display:grid; grid-template-columns:max-content minmax(0,1fr); font-size:11px; color:#d6d9e0 }
+.curve-layout[inert] { opacity:.55 }
 .curve-output { display:flex; flex-direction:column; justify-content:space-between; padding:5px 5px 5px 0; text-align:right }
 .curve .chart { position:relative; height:88px; touch-action:none; cursor:crosshair;
   border:1px solid #727681; border-radius:2px; background:#2a2c31 }

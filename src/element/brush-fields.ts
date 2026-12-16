@@ -4,7 +4,7 @@ type Basic = 'size' | 'pressure' | 'opacity' | 'hardness' | 'angle' | 'spacing' 
 export type Key = Basic | Exclude<keyof BrushDetail, `${string}Curve`>
 export interface ResponseCurve {
   key: Extract<keyof BrushDetail, `${string}Curve`>
-  strength: 'pressure' | 'sizeTilt' | 'opacityPressure' | 'opacityTilt' | 'densityPressure' | 'densityTilt' | 'thicknessPressure'
+  strength: 'pressure' | 'sizeTilt' | 'opacityPressure' | 'opacityTilt' | 'densityPressure' | 'densityTilt' | 'thicknessPressure' | 'texturePressure'
   title: string
 }
 
@@ -16,6 +16,7 @@ const responseCurves: readonly ResponseCurve[] = [
   { key: 'densityPressureCurve', strength: 'densityPressure', title: 'Density pressure curve' },
   { key: 'densityTiltCurve', strength: 'densityTilt', title: 'Density tilt curve' },
   { key: 'thicknessPressureCurve', strength: 'thicknessPressure', title: 'Thickness pressure curve' },
+  { key: 'texturePressureCurve', strength: 'texturePressure', title: 'Texture pressure curve' },
 ]
 
 export const curveFor = (key: Key) => responseCurves.find(curve => curve.strength === key)
@@ -41,7 +42,7 @@ export const sections: Section[] = [
   ] },
   { name: 'Ink', fields: [
     range('opacity', 'Opacity', 'Limit the opacity of the entire stroke, including overlaps.', 1),
-    select('blend', 'Blending mode', 'Composite the stroke with the pixels beneath it.', 'source-over','multiply','screen','overlay','darken','lighten','color-dodge','color-burn','hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity','lighter','destination-over','destination-out'),
+    select('blend', 'Blending mode', 'Composite the stroke with the drawing beneath it. Compare density paints only where the stroke is more opaque.', 'source-over','compare-density','multiply','screen','overlay','darken','lighten','color-dodge','color-burn','hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity','lighter','destination-over','destination-out'),
     select('mixing', 'Color mixing', 'Pick up color beneath the brush. Running carries the picked-up color along the line.', 'off','blend','running','blur'),
     range('paint', 'Amount of paint', 'Balance foreground pigment against color picked up from the drawing.'),
     range('paintDensity', 'Density of paint', 'Control how strongly mixed paint covers the surface.'),
@@ -64,8 +65,8 @@ export const sections: Section[] = [
     range('roundness', 'Roundness', 'Set the thickness of the tip across its short axis.', 1),
     range('thicknessPressure', 'Thickness by pressure', 'Set how strongly the pressure curve changes thickness across the short axis.'),
     range('angle', 'Angle', 'Rotate the tip around its center.', -180, 180, '°'),
-    select('angleMode', 'Angle dynamics', 'Align the tip with the stroke direction or pen azimuth, or scatter the orientation.', 'fixed','direction','pen','random'),
-    range('angleRandom', 'Random angle', 'Allow the angle to vary by this many degrees.', 0, 180, '°'),
+    select('angleMode', 'Angle dynamics', 'Choose a fixed orientation, follow the direction of the line or pen, or use a random orientation.', 'fixed','direction','pen','random'),
+    range('angleRandom', 'Random angle', 'Add variation around the chosen orientation. 100% allows up to 180° in either direction.'),
     check('flipX', 'Flip horizontally', 'Mirror an asymmetric material left to right.'),
     check('flipY', 'Flip vertically', 'Mirror an asymmetric material top to bottom.'),
     range('flow', 'Flow', 'Brush density controls how much ink each impression deposits.', 1),
@@ -100,6 +101,7 @@ export const sections: Section[] = [
     range('textureContrast', 'Contrast', 'Adjust the separation between peaks and valleys.', -100),
     select('textureMode', 'Texture mode', 'Change how the pattern modifies brush coverage.', 'multiply','subtract','overlay','height'),
     check('textureEach', 'Apply by each plot', 'Anchor the texture to each impression instead of the drawing.'),
+    range('texturePressure', 'Texture density by pressure', 'Set how strongly pen pressure changes texture density. Choose a texture, set a density above 0%, and turn on Apply by each plot.'),
   ] },
   { name: '2 - Brush shape', fields: [
     check('dual', 'Dual brush', 'Combine a second tip with the primary brush. The following four groups adjust this second tip.'),

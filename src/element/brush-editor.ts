@@ -10,6 +10,7 @@ const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 
 const labels: Record<string,string> = { 'source-over':'Normal', 'destination-out':'Erase', 'destination-over':'Behind', lighter:'Add', pen:'Pen direction', direction:'Direction of line' }
 const optionName = (s: string) => labels[s] ?? s[0].toUpperCase() + s.slice(1).replaceAll('-', ' ')
 const maskKey = { shape: 'tip', texture: 'textureTip', dualShape: 'dualTip' } as const
+const degreesPerPercent = 1.8
 const presetFields = sections.slice(4,14).flatMap(s => s.fields.flatMap(({ key }) => {
   const curve = curveFor(key)
   return curve ? [key, curve.key] : [key]
@@ -79,7 +80,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
   let previous: BrushPreset | undefined
   let returnTo: HTMLElement | null
   let renderId = 0
-  let lastSample = ''
+  let lastSettings = ''
   let exampleDirty = true
   function refresh(settingsChanged = false) {
     exampleDirty ||= settingsChanged
@@ -145,10 +146,13 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     }
     if (range) {
       const [min,max,unit] = range
-      const step = key === 'size' || key === 'spacing' || key === 'dualSpacing' ? .1 : 1
+      const step = key === 'size' || key === 'spacing' || key === 'dualSpacing' || key === 'angleRandom' ? .1 : 1
       label.innerHTML = `<span>${title}</span><input type="range" min="${min}" max="${max}" step="${step}"><output data-unit="${unit}"></output>`
       const slider = label.querySelector('input')!
-      slider.oninput = () => apply(field, slider.valueAsNumber)
+      slider.oninput = () => {
+        const value = slider.valueAsNumber
+        apply(field, key === 'angleRandom' ? Math.round(value * degreesPerPercent * 100) / 100 : value)
+      }
       slider.onchange = () => updatePreview()
     } else if (options) {
       label.className = 'picker'
@@ -181,13 +185,19 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
 
   function syncValues() {
     dynamics.sync()
+    const item = current()
+    const texturePressureEnabled = !host.disabled && !!item.detail?.textureEach && readField(item, 'texture') !== 'none' &&
+      (item.detail.textureDensity ?? detailDefaults.textureDensity) > 0
+    const textureCurve = body.querySelector<HTMLElement>('[data-texture-pressure-curve]')
+    if (textureCurve) textureCurve.inert = !texturePressureEnabled
     for (const root of [quickFields,body]) {
       for (const el of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-key]')) {
         const key = el.dataset.key as Key
-        const value = readField(current(), key)
+        const value = readField(item, key)
+        if (key === 'texturePressure') el.disabled = !texturePressureEnabled
         if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = Boolean(value)
         else {
-          el.value = String(value)
+          el.value = String(key === 'angleRandom' ? Math.round(Number(value) / degreesPerPercent * 10) / 10 : value)
           if (el instanceof HTMLInputElement) syncSlider(el)
         }
       }
@@ -335,7 +345,9 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
       if (!curve) continue
       const item = current()
       const editor = responseCurve(item, curve, changed, () => updatePreview(item))
-      const describe = () => helpText(curve.title,
+      const textureCurve = field.key === 'texturePressure' ? editor.querySelector<HTMLElement>('.curve-layout') : null
+      if (textureCurve) textureCurve.dataset.texturePressureCurve = ''
+      const describe = () => helpText(curve.title, textureCurve?.inert ? field.help :
         'Click to add a point. Drag it to shape the curve or pull it outside to remove it. Arrow keys move a point, Insert adds one and Delete removes it.')
       editor.onmouseenter = describe
       editor.addEventListener('focusin', describe)
@@ -382,9 +394,9 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
       status.textContent = ''
     }
     title.textContent = quick.querySelector('strong')!.textContent = item.name
-    const signature = host.color + ':' + item.size
-    if (lastSample !== signature) {
-      lastSample = signature
+    const signature = host.color + ':' + item.size + ':' + host.disabled
+    if (lastSettings !== signature) {
+      lastSettings = signature
       syncValues()
       refresh(true)
     }

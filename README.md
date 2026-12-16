@@ -87,6 +87,10 @@ With a point focused, use the arrow keys to move it, Shift for larger steps, Ins
 
 In the dynamics menu, tilt runs from horizontal on the left to vertical on the right. Tilt can increase the maximum size or opacity up to 200% of its base value. Final opacity is capped at 100%. Density and thickness curves remain in **Brush tip**.
 
+For a flat nib, set **Brush tip → Angle dynamics** to **Direction of line**. **Angle** offsets the tip from the stroke direction. **Random angle** adds variation around that angle, with 100% corresponding to ±180°. The cursor shows the base orientation. Sketchlet converts CSP horizontal thickness to its vertical scaling convention, so an imported nib can show −90° even when CSP shows 0°.
+
+Choose **Ink → Compare density** to replace a pixel only when the incoming stroke is more opaque. **Stroke → Blend brush tips with Darken** controls overlap within the stroke. For a single ink color, overlapping impressions keep the strongest coverage. To vary texture with pen pressure, choose a texture, set its density above zero and enable **Apply by each plot**. A descending texture pressure curve reduces the grain as pressure rises.
+
 The 19 categories follow the [Clip Studio Paint brush manual](https://help.clip-studio.com/en-us/manual_en/240_brushes/Customizing_brush_tools.htm). The links below open the corresponding CELSYS glossary pages. The controls and rendering described here are Sketchlet's.
 
 | Category | What you can adjust in Sketchlet |

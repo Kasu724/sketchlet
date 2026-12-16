@@ -29,9 +29,10 @@ export const sliderStyles = `
   appearance:textfield; -moz-appearance:textfield; width:54px; height:27px; background:none;
   border-color:transparent; padding:2px 4px; text-align:right;
 }
-.slider-value input[type=number]:hover, .slider-value input[type=number]:focus {
+.slider-value input[type=number]:enabled:is(:hover,:focus) {
   background:#303237; border-color:#9298a3;
 }
+.slider-value input[type=number]:disabled { opacity:.55 }
 .size-control .slider-value input[type=number] { width:64px }
 .slider-value input[type=number]::-webkit-inner-spin-button,
 .slider-value input[type=number]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0 }
@@ -63,7 +64,7 @@ export const sliderStyles = `
 }
 `
 
-const readouts = new WeakMap<HTMLInputElement, { number: HTMLInputElement; unit: string; size: boolean }>()
+const readouts = new WeakMap<HTMLInputElement, { number: HTMLInputElement; steps: HTMLButtonElement[]; unit: string; size: boolean }>()
 
 export function syncSlider(range: HTMLInputElement) {
   const { min, max, valueAsNumber } = range
@@ -72,7 +73,9 @@ export function syncSlider(range: HTMLInputElement) {
   range.style.setProperty('--slider-fill', `${high > low ? 100 * (valueAsNumber - low) / (high - low) : 0}%`)
   const readout = readouts.get(range)
   if (!readout) return
-  const { number, unit, size } = readout
+  const { number, steps, unit, size } = readout
+  number.disabled = range.disabled
+  for (const button of steps) button.disabled = range.disabled
   if (!size) number.value = range.value
   if (unit) range.setAttribute('aria-valuetext', number.value + unit)
 }
@@ -135,6 +138,7 @@ function addReadout(row: HTMLElement, range: HTMLInputElement, number: HTMLInput
     else number.stepDown()
     number.dispatchEvent(new Event('change', { bubbles: true }))
   }
+  const buttons = []
   for (const [direction, action] of [[1, 'Increase'], [-1, 'Decrease']] as const) {
     const button = document.createElement('button')
     button.type = 'button'
@@ -142,6 +146,7 @@ function addReadout(row: HTMLElement, range: HTMLInputElement, number: HTMLInput
     button.setAttribute('aria-label', action + ' ' + name.toLowerCase())
     button.onclick = () => stepBy(direction)
     steps.append(button)
+    buttons.push(button)
   }
   number.addEventListener('keydown', event => {
     if (event.key === 'Enter') number.blur()
@@ -150,6 +155,6 @@ function addReadout(row: HTMLElement, range: HTMLInputElement, number: HTMLInput
     stepBy(event.key === 'ArrowUp' ? 1 : -1)
   })
   range.addEventListener('input', () => syncSlider(range))
-  readouts.set(range, { number, unit, size })
+  readouts.set(range, { number, steps: buttons, unit, size })
   syncSlider(range)
 }

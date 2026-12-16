@@ -39,10 +39,11 @@ export function renderSample(brush: BrushPreset, color: string, tool: Tool, test
   stroke.pressureSensitive = sensitive && supportsPressure(stroke)
   if (test && !test.pen && motion) stroke.brush!.detail = { ...detail, ignoreTilt: true }
   const renderer = new Renderer(context)
-  if (tool === 'eraser' || brush.detail?.blend === 'destination-out') {
+  const blend = detail?.blend
+  if (tool === 'eraser' || blend === 'destination-out') {
     renderer.replay([{ type: 'stroke', tool: 'pen', size: 300, color: '#526887',
       samples: new Float32Array([0,.5,.5,1,.5,.5]), used: 6, pressureSensitive: false }, stroke])
-  } else if (detail?.antiOverflow || (detail?.blend && detail.blend !== 'source-over') || (detail?.mixing && detail.mixing !== 'off')) {
+  } else if (detail?.antiOverflow || (blend && blend !== 'source-over' && blend !== 'compare-density') || (detail?.mixing && detail.mixing !== 'off')) {
     renderer.replay([{ type: 'stroke', tool: 'pen', size: detail.antiOverflow ? 12 : 165, color: '#cf845e',
       samples: new Float32Array([.58,.3,.5,.45,.7,.5]), used: 6, pressureSensitive: false }, stroke])
   } else renderer.replay([stroke])
