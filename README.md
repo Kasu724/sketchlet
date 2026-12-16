@@ -63,7 +63,7 @@ Select a layer to draw on it. New layers appear directly above the selection, up
 
 With **Pen** or **Eraser** selected, choose **Sub Tool → New brush**, enter a name and click **Create**. Sketchlet selects a fresh round brush and opens **Sub Tool Detail**. Pens start at 6 px and erasers at 36 px, both with size controlled by pressure. Use **Duplicate** to start from an existing brush instead. Custom presets last for the current workspace session.
 
-**Hard eraser** and **Soft eraser** start with **Size by pressure** on. **Marker** starts with pressure controlling both size and opacity, with a maximum opacity of 55%.
+**Hard eraser** and **Soft eraser** start with pen pressure controlling size. **Marker** starts with pressure controlling both size and opacity, with a base opacity of 55%.
 
 Select the checkerboard below the foreground and secondary colors, or press **C** on the canvas, to toggle **Transparent ink**. The current pen erases with its own tip, dynamics and texture. Choosing a color returns to painting. Your regular eraser keeps its own settings.
 
@@ -79,9 +79,9 @@ Double-click a pen or eraser preset, or select the wrench in **Sub Tool** or **T
 
 Point to a setting or focus it for help. Toggle the eye beside a setting to show it in **Tool Property**. **Save as default** remembers the current preset settings and visible controls for this session. **Reset to default** restores that snapshot, or the starting preset if you haven't saved one. Escape closes the editor. To keep two variants, duplicate a preset before editing. Saving a drawing preserves the strokes, while the preset list and editor preferences last only until the workspace closes.
 
-Expand the curves under **Brush Size**, **Ink** and **Brush tip** to adjust pressure and tilt separately for size, opacity and density. Thickness has its own pressure curve. For example, disable **Size by pressure** and raise **Thickness by pressure** to widen only the short axis as you press. Drag any of the five points or use the arrow keys. Hold Shift for ten-point steps.
+Use the button beside **Brush size** or **Opacity** in **Tool Property** or **Sub Tool Detail** to open its dynamics menu. The **Brush Size** panel has the same button. Check **Pen pressure**, **Tilt**, **Velocity** or **Random** to enable an input. Set a minimum as a percentage of the slider value. For example, a 60% minimum on a 50 px brush gives a 30 px diameter at zero curve output. Turning an input off preserves its limits and curve for later. Click outside or press Escape to close the menu.
 
-Tilt runs from upright on the left to horizontal on the right. **Size by tilt** controls how much the tip can shrink. **Max size by tilt** controls how much it can grow. At 0% and 150% respectively, a rising tilt curve widens the tip from its selected diameter to 1.5 times that diameter.
+Drag any of the five response points or use the arrow keys. Hold Shift for ten-point steps. The tilt graph runs from horizontal on the left to vertical on the right. Tilt can increase the maximum size or opacity up to 200% of its base value. Final opacity is capped at 100%. Density and thickness curves remain in **Brush tip**.
 
 The 19 categories follow the [Clip Studio Paint brush manual](https://help.clip-studio.com/en-us/manual_en/240_brushes/Customizing_brush_tools.htm). The links below open the corresponding CELSYS glossary pages. The controls and rendering described here are Sketchlet's.
 

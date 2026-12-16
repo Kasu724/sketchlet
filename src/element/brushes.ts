@@ -3,6 +3,8 @@ import { Renderer } from '../core/render.js'
 import { supportsPressure } from '../core/model.js'
 import { brushEditor, wrench } from './brush-editor.js'
 import { editorStyles } from './brush-editor-styles.js'
+import { copyDynamics } from './brush-dynamics.js'
+import { dynamicsStyles } from './dynamics-styles.js'
 import { readAbr } from '../brushes/abr.js'
 import { readSut } from '../brushes/sut.js'
 import { sliderStyles, syncSlider } from './sliders.js'
@@ -32,6 +34,7 @@ export const presetStyles = `
 .lock-preset[aria-pressed=false] .shackle-closed, .lock-preset[aria-pressed=true] .shackle-open { display:none }
 ${sliderStyles}
 ${editorStyles}
+${dynamicsStyles}
 `
 
 function preset(name: string, size: number, settings: Partial<BrushPreset> = {}): BrushPreset {
@@ -40,14 +43,17 @@ function preset(name: string, size: number, settings: Partial<BrushPreset> = {})
 }
 
 function copyPreset(brush: BrushPreset): BrushPreset {
-  return structuredClone(brush)
+  const copy = structuredClone(brush)
+  copyDynamics(brush, copy)
+  return copy
 }
 
 function restorePreset(item: BrushPreset, settings: BrushPreset) {
   for (const key of ['tip', 'textureTip', 'dualTip', 'extraTips', 'detail', 'stabilization', 'seed', 'importNotes'] as const) {
     delete item[key]
   }
-  Object.assign(item, copyPreset(settings), { name: item.name })
+  Object.assign(item, structuredClone(settings), { name: item.name })
+  copyDynamics(settings, item)
 }
 
 // Draw a small sample with the same engine used for the artwork, independent
@@ -160,6 +166,7 @@ export function brushPanels(host: SketchletCanvas) {
   }
   const editor = brushEditor(host, settings, current, () => presets[host.tool], setSize, updatePreview,
     () => resetBrush(current()), () => original.set(current(), copyPreset(current())))
+  size.querySelector('.size-control')!.append(editor.sizeDynamics)
   content.querySelector<HTMLButtonElement>('.edit-preset')!.onclick = editor.open
   lockButton.onclick = () => { if (!host.disabled) toggleLock(current()) }
   const factor = Math.log(2000 / .7)

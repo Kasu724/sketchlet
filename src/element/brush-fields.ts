@@ -38,12 +38,6 @@ export const sections: Section[] = [
     range('size', 'Brush size', 'Diameter in drawing pixels. The preview scales large brushes to fit.', .7, 2000, 'px'),
     check('screenSize', 'Specify by size on screen', 'Keep the same visible diameter when zooming. Each stroke records the converted size.'),
     check('minPixel', 'At least 1 pixel', 'Keep fine lines from disappearing at low pressure.'),
-    check('pressure', 'Size by pressure', 'Use the curve below when your pen reports varying pressure. Mouse and touch keep a steady size.'),
-    range('minSize', 'Minimum size', 'Smallest diameter as a fraction of the selected size at light pressure.'),
-    range('sizeTilt', 'Size by tilt', 'Set how strongly the tilt curve changes the diameter. Requires pen tilt input.'),
-    range('sizeTiltMax', 'Max size by tilt', 'Set the upper diameter limit when the tilt curve is active.', 100, 200),
-    range('sizeSpeed', 'Size by velocity', 'Reduce the diameter of fast strokes.'),
-    range('sizeRandom', 'Random size', 'Vary the diameter from one impression to the next.'),
   ] },
   { name: 'Ink', fields: [
     range('opacity', 'Opacity', 'Limit the opacity of the entire stroke, including overlaps.', 1),
@@ -52,10 +46,6 @@ export const sections: Section[] = [
     range('paint', 'Amount of paint', 'Balance foreground pigment against color picked up from the drawing.'),
     range('paintDensity', 'Density of paint', 'Control how strongly mixed paint covers the surface.'),
     range('stretch', 'Color stretch', 'Carry sampled pigment farther along a stroke.'),
-    range('opacityPressure', 'Opacity by pressure', 'Set how strongly the pressure curve changes stroke opacity.'),
-    range('opacityTilt', 'Opacity by tilt', 'Set how strongly the tilt curve changes stroke opacity. Requires pen tilt input.'),
-    range('opacitySpeed', 'Opacity by velocity', 'Vary opacity with drawing speed.'),
-    range('opacityRandom', 'Random opacity', 'Vary opacity between brush impressions.'),
   ] },
   { name: 'Color Jitter', fields: [
     range('hue', 'Hue', 'Shift the hue randomly around your foreground color.'),
@@ -154,7 +144,7 @@ export const sections: Section[] = [
 ]
 
 export const fields = sections.flatMap(section => section.fields)
-export const quickKeys: Key[] = ['opacity','flow','hardness','spacing','roundness','angle','stabilization','pressure']
+export const quickKeys: Key[] = ['size','opacity','flow','hardness','spacing','roundness','angle','stabilization']
 
 export function readField(brush: BrushPreset, key: Key) {
   if (key === 'shape' && brush.tip && !brush.detail?.shape) return 'material'

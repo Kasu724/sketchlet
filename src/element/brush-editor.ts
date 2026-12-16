@@ -2,6 +2,7 @@ import { detailDefaults, type BrushDetail, type BrushPreset, type BrushTip, type
 import { curveFor, fields, quickKeys, readField, sections, setDetail, type Field, type Key } from './brush-fields.js'
 import { imageMask, renderSample, testSurface } from './brush-sample.js'
 import { responseCurve } from './pressure-curve.js'
+import { brushDynamics } from './brush-dynamics.js'
 import { enhanceSliders, syncSlider } from './sliders.js'
 
 export const wrench = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l3 3 5-5a6 6 0 0 1-7.5 8L6 21.5a2.5 2.5 0 0 1-3.5-3.5L11 9.5A6 6 0 0 1 19 2z"/></svg>'
@@ -38,7 +39,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
   win.tabIndex = -1
   // WebKit leaves focus outside the window when a pointer activates a button.
   win.addEventListener('click', () => {
-    if (!win.hidden && !win.contains(host.shadowRoot!.activeElement)) win.focus({ preventScroll: true })
+    if (!win.hidden && !dynamics.isOpen() && !win.contains(host.shadowRoot!.activeElement)) win.focus({ preventScroll: true })
   })
   win.setAttribute('role', 'dialog')
   win.setAttribute('aria-label', 'Sub Tool Detail')
@@ -108,6 +109,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     syncValues()
     refresh(true)
   }
+  const dynamics = brushDynamics(host, current, changed, () => updatePreview())
   function apply(field: Field, value: string | number | boolean) {
     if (host.disabled) return
     const item = current()
@@ -166,14 +168,19 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
       label.append(flag, title)
     }
     const input = label.querySelector<HTMLInputElement | HTMLSelectElement>('input,select')!
-    input.setAttribute('aria-label', title)
+    input.setAttribute('aria-label', !full && key === 'size' ? 'Tool size' : title)
     input.dataset.key = key
     input.disabled = host.disabled
     row.append(label)
+    if (key === 'size' || key === 'opacity') {
+      row.classList.add('with-dynamics')
+      row.append(dynamics.trigger(key))
+    }
     return row
   }
 
   function syncValues() {
+    dynamics.sync()
     for (const root of [quickFields,body]) {
       for (const el of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-key]')) {
         const key = el.dataset.key as Key
@@ -312,6 +319,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     }))
   }
   function showSection() {
+    dynamics.close()
     nav.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(section === sections[i])))
     const heading = document.createElement('h3')
     heading.textContent = section.name
@@ -365,6 +373,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
   function sync() {
     const item = current()
     if (previous !== item) {
+      dynamics.close()
       previous = item
       buildQuick()
       if (!win.hidden) showSection()
@@ -381,6 +390,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     }
   }
   function close() {
+    dynamics.close()
     if (win.hidden) return
     win.hidden = true
     win.removeAttribute('open')
@@ -414,7 +424,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
     savedPins.set(current(), [...pinned()])
     status.textContent = 'Saved for this session'
   }
-  return { open, close, sync,
+  return { open, close, sync, sizeDynamics: dynamics.trigger('size'),
     duplicate(item: BrushPreset, copy: BrushPreset) {
       pins.set(copy, [...pinned(item)])
       savedPins.set(copy, [...pinned(item)])

@@ -111,8 +111,10 @@ export function enhanceSliders(container: HTMLElement): void {
     title.textContent = 'Size'
     label.append(title, range)
     row.classList.add('range-setting')
+    const dynamics = row.querySelector('.dynamics-button')
     row.replaceChildren(label)
     addReadout(row, range, number, 'Brush size', 'px', true)
+    if (dynamics) row.append(dynamics)
   }
 }
 

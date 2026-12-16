@@ -22,7 +22,12 @@ test('a locked brush uses temporary settings and restores its snapshot after sel
   await tab(page, 'Tool Property')
   await opacity(page).fill('72')
   await tab(page, 'Sub Tool')
+  const dynamicsTrigger = host(page).locator('.size-panel').getByRole('button', { name: 'Brush Size Dynamics', exact: true })
+  const dynamics = host(page).getByRole('dialog', { name: 'Brush Size Dynamics', exact: true })
+  await dynamicsTrigger.click()
+  await expect(dynamics).toBeVisible()
   await lock(page).press('Space')
+  await expect(dynamics).toBeHidden()
   await expect(lock(page)).toHaveAttribute('aria-pressed', 'true')
   await button(page, '70 px').click()
   await tab(page, 'Tool Property')
@@ -40,6 +45,10 @@ test('a locked brush uses temporary settings and restores its snapshot after sel
   await expect(opacity(page)).toHaveValue('72')
   await canvas(page).click()
   expect((await snapshot(page)).operations[1]).toMatchObject({ size: 25, brush: { opacity: 72 } })
+
+  await dynamicsTrigger.click()
+  await host(page).evaluate((element: SketchletCanvas) => { element.tool = 'eraser' })
+  await expect(dynamics).toBeHidden()
 })
 
 test('each tool restores its own locked size, and unlocking keeps the current edit', async ({ page }) => {

@@ -106,14 +106,19 @@ test('size grid, eyedropper, color ring and brush dynamics affect only new strok
   await expect(host(page).getByLabel('Hex color')).not.toHaveValue('#ce3649')
   await tab(page, 'Tool Property').click()
   await host(page).locator('[data-key=opacity]').fill('42')
-  await host(page).getByRole('checkbox').uncheck()
+  const dynamics = host(page).getByRole('dialog', { name: 'Brush Size Dynamics', exact: true })
+  await host(page).locator('.brush-quick').getByRole('button', { name: 'Brush Size Dynamics', exact: true }).click()
+  await dynamics.getByRole('checkbox', { name: 'Random', exact: true }).check()
+  await dynamics.getByRole('slider', { name: 'Random minimum' }).fill('64')
   await button(page, '0.7 px').click()
+  await expect(dynamics).toBeHidden()
   await canvas.click()
   const doc = await snapshot(page)
   expect(doc.operations).toMatchObject([
     { color: '#ce3649', size: 50, brush: { roundness: 18, angle: -30, opacity: 100, pressure: false } },
-    { size: .7, brush: { opacity: 42, pressure: false } },
+    { size: .7, brush: { opacity: 42, pressure: false, detail: { sizeRandom: 36 } } },
   ])
+  expect(doc.operations[0]).not.toHaveProperty('brush.detail.sizeRandom')
   await host(page).evaluate((el: SketchletCanvas, doc) => {
     el.setDisabled(true)
     el.loadDocument(doc)
