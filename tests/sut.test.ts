@@ -237,6 +237,22 @@ describe('Clip Studio Paint brush import', () => {
     expect(brush.detail?.pressureCurve).toEqual([0, 25, 50, 75, 100])
   })
 
+  it.each([[175, 175, undefined], [250, 200, ['Some CSP tilt limits could not be reproduced.']]])(
+    'imports an opacity tilt maximum of %i as %i with zero reduction strength', async (maximum, expected, notes) => {
+      const data = databaseFile((db) => {
+        settingsDatabase(db)
+        addSettings(db, {
+          BrushOpacityEffector: effector(0x20, [0, 100], [], [[0, 1], [1, 0]], maximum),
+        })
+      })
+      const [brush] = await readSut(data, 'Opacity tilt')
+      expect(brush.detail?.opacityTiltMax).toBe(expected)
+      expect(brush.detail?.opacityTiltCurve).toEqual([0, 25, 50, 75, 100])
+      expect(brush.detail).not.toHaveProperty('opacityTilt')
+      expect(brush.importNotes).toEqual(notes)
+    },
+  )
+
   it('recovers a tilt curve after a damaged pressure block and reports a lossy five-point reduction', async () => {
     const data = databaseFile((db) => {
       settingsDatabase(db)

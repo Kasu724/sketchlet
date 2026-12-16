@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { surface } from '../src/contract.js'
-import type { BrushSettings, Operation, Sample, SketchDocument, Stroke } from '../src/contract.js'
+import type { BrushDetail, BrushSettings, Operation, Sample, SketchDocument, Stroke } from '../src/contract.js'
 import { Drawing } from '../src/core/drawing.js'
 
 const center: Sample = [0.5, 0.5, 0.5]
@@ -44,6 +44,7 @@ function canvasLog() {
         this.globalCompositeOperation = state.mode
       },
       setTransform() {},
+      resetTransform() {},
       beginPath() {},
       arc() {},
       ellipse(...geometry: number[]) { dabs.push({ geometry, alpha: this.globalAlpha, canvas: id }) },
@@ -151,6 +152,35 @@ describe('studio brush documents', () => {
 })
 
 describe('studio brush rendering', () => {
+  test('amplifies tilt opacity above the brush setting up to fully opaque', () => {
+    const alpha = (opacity: number, detail: BrushDetail, tilt: number) => {
+      const { canvas, dabs, images } = canvasLog()
+      const drawing = new Drawing(canvas)
+      drawing.begin({ ...pen, brush: { ...settings, opacity, detail } }, center, { tilt, speed: 0, azimuth: 0 })
+      drawing.finish()
+      const dab = dabs.at(-1)!
+      const composite = images.filter(image => image.target === 0 && image.source === dab.canvas).at(-1)!
+      return dab.alpha * composite.alpha
+    }
+    expect(alpha(40, { opacityTiltMax: 150 }, 0)).toBeCloseTo(0.6)
+    expect(alpha(40, { opacityTilt: 50, opacityTiltMax: 150 }, 1)).toBeCloseTo(0.2)
+    expect(alpha(75, { opacityTiltMax: 200 }, 0)).toBe(1)
+    expect(alpha(40, { opacityTiltMax: 150, ignoreTilt: true }, 0)).toBeCloseTo(0.4)
+    expect(alpha(40, { opacityTilt: 50 }, 0)).toBeCloseTo(0.4)
+  })
+
+  test('repaints a stationary dab when only the amplified opacity tilt changes', () => {
+    const { canvas, dabs } = canvasLog()
+    const drawing = new Drawing(canvas)
+    const brush = { ...settings, opacity: 40, detail: { opacityTiltMax: 150 } }
+    drawing.begin({ ...pen, brush }, center, { tilt: 1, speed: 0, azimuth: 0 })
+    expect(dabs.at(-1)?.alpha).toBeCloseTo(2 / 3)
+    dabs.length = 0
+    drawing.append(center, { tilt: 0, speed: 0, azimuth: 0 })
+    expect(dabs).toHaveLength(1)
+    expect(dabs[0].alpha).toBe(1)
+  })
+
   test('keeps spacing across samples and replays identical pressure widths after live pressure becomes meaningful', () => {
     const { canvas, dabs } = canvasLog()
     const drawing = new Drawing(canvas)

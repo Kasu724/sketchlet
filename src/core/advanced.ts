@@ -59,7 +59,7 @@ export function brushDetail(brush: BrushSettings): Detail | undefined {
   return {
     ...detailDefaults,
     ...detail,
-    ...(detail.ignoreTilt && { sizeTilt: 0, sizeTiltMax: 100, opacityTilt: 0, densityTilt: 0 }),
+    ...(detail.ignoreTilt && { sizeTilt: 0, sizeTiltMax: 100, opacityTilt: 0, opacityTiltMax: 100, densityTilt: 0 }),
     shape,
     dualShape: detail.dualShape ?? (brush.dualTip ? 'material' : 'round'),
   }
@@ -100,6 +100,11 @@ function curveValue(curve: readonly number[], input: number): number {
 
 function response(strength: number, curve: readonly number[], input: number): number {
   return strength ? dynamics(strength, curveValue(curve, input)) : 1
+}
+
+function tiltResponse(strength: number, maximum: number, curve: readonly number[], input: number): number {
+  if (maximum === 100) return response(strength, curve, input)
+  return lerp(1 - strength / 100, maximum / 100, curveValue(curve, input))
 }
 
 function rgb(color: string): Rgb {
@@ -200,6 +205,9 @@ export class AdvancedStroke {
   readonly #taperEnd: number
   readonly #total: number
   readonly #mode: GlobalCompositeOperation
+  readonly #usesOpacityTilt: boolean
+  readonly #compositeOpacity: number
+  readonly #opacityScale: number
   #carried?: Rgb
   #distance = 0
   #heading = 0
@@ -276,7 +284,12 @@ export class AdvancedStroke {
       if (detail.mixing !== 'off' && stroke.tool !== 'eraser') this.#underlay = pixels
     }
     if (this.#grain || this.#edgeLayer || this.#dualLayer || this.#boundary) this.#buffer = scratch(owner)
-    const varyingOpacity = (stroke.pressureSensitive && detail.opacityPressure) || detail.opacityTilt ||
+    this.#usesOpacityTilt = !!(detail.opacityTilt || detail.opacityTiltMax > 100)
+    // Give the isolated layer headroom for tilt to amplify the base stroke opacity.
+    const opacity = settings.opacity / 100
+    this.#compositeOpacity = clamp(opacity * (detail.opacityTiltMax / 100))
+    this.#opacityScale = opacity / this.#compositeOpacity
+    const varyingOpacity = (stroke.pressureSensitive && detail.opacityPressure) || this.#usesOpacityTilt ||
       detail.opacitySpeed || detail.opacityRandom || detail.taperOpacity
     if (this.#buffer || varyingOpacity || detail.darkenTips || settings.opacity < 100 ||
       (this.#mode !== 'source-over' && this.#mode !== 'destination-out')) {
@@ -407,7 +420,8 @@ export class AdvancedStroke {
     if (diameter <= 0) return
     let flow = settings.flow / 100 * dynamics(detail.densityRandom, random()) *
       response(detail.densityTilt, detail.densityTiltCurve, point.tilt) * dynamics(detail.densitySpeed, 1 - point.speed)
-    let opacity = dynamics(detail.opacityRandom, random()) * response(detail.opacityTilt, detail.opacityTiltCurve, point.tilt) *
+    let opacity = dynamics(detail.opacityRandom, random()) *
+      tiltResponse(detail.opacityTilt, detail.opacityTiltMax, detail.opacityTiltCurve, point.tilt) *
       dynamics(detail.opacitySpeed, 1 - point.speed)
     if (stroke.pressureSensitive) {
       flow *= response(detail.densityPressure, detail.densityPressureCurve, point.pressure)
@@ -415,6 +429,7 @@ export class AdvancedStroke {
     }
     if (detail.densityGap) flow *= Math.min(1, Math.sqrt(this.#primary.spacing / diameter) * 1.5)
     if (detail.taperOpacity) opacity *= progress
+    opacity = clamp(opacity * this.#opacityScale)
     const pigment = this.#varyColor && !detail.perStroke ? jitter(this.#color, detail, this.#colorRandom) : this.#color
     const wet = this.#wetColor(pigment, point, diameter)
     flow *= wet.opacity
@@ -523,7 +538,7 @@ export class AdvancedStroke {
       const { detail } = this
       const hasPressure = stroke.pressureSensitive && point.pressure !== previous.pressure
       const inkChanged = (hasPressure && (detail.opacityPressure || detail.densityPressure)) ||
-        (point.tilt !== previous.tilt && (detail.opacityTilt || detail.densityTilt)) ||
+        (point.tilt !== previous.tilt && (this.#usesOpacityTilt || detail.densityTilt)) ||
         (point.azimuth !== previous.azimuth && detail.angleMode === 'pen')
       const tipGrew = this.#sizeScale(stroke, this.#primary, point, 1) > this.#sizeScale(stroke, this.#primary, previous, 1) ||
         (hasPressure && this.#thickness(stroke, point) > this.#thickness(stroke, previous))
@@ -596,7 +611,7 @@ export class AdvancedStroke {
       output.drawImage(this.#baseline.canvas, ...crop, ...crop)
     }
     output.globalCompositeOperation = this.#mode
-    output.globalAlpha = this.settings.opacity / 100
+    output.globalAlpha = this.#compositeOpacity
     if (buffer) output.drawImage(buffer.canvas, ...part, ...crop)
     else output.drawImage(layer.canvas, ...crop, ...crop)
     output.restore()

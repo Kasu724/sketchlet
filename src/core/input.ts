@@ -288,7 +288,8 @@ export class Input {
 
     const detail = brush.brush?.detail
     const pen = event.pointerType === 'pen'
-    if (!pen && brush.brush && detail && (detail.sizeTilt || detail.opacityTilt || detail.densityTilt || detail.sizeTiltMax)) {
+    if (!pen && brush.brush && detail && (detail.sizeTilt || detail.sizeTiltMax ||
+      detail.opacityTilt || (detail.opacityTiltMax ?? 100) > 100 || detail.densityTilt)) {
       brush = { ...brush, brush: { ...brush.brush, detail: { ...detail, ignoreTilt: true } } }
     }
     const usePressure = pen && supportsPressure(brush)

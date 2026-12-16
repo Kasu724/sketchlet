@@ -126,6 +126,10 @@ function amount(effector: Effector | undefined, input: number): number {
   return clamp(100 - effector.minimums[[pressure, tilt, velocity, random].indexOf(input)], 0, 100)
 }
 
+function tiltMaximum(effector: Effector | undefined): number {
+  return effector && (effector.flags & tilt) ? effector.tiltMaximum : 0
+}
+
 function importCurve(source: Curve, label: string, notes: Set<string>, reverse = false): number[] | undefined {
   if (source === 'invalid') {
     notes.add(`The brush ${label} curve could not be read.`)
@@ -192,14 +196,18 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
   if (has('BrushSizeSyncViewScale')) detail.screenSize = true
   setAmount('sizeRandom', sizeEffect, random)
   setAmount('sizeTilt', sizeEffect, tilt)
-  const tiltMaximum = sizeEffect && (sizeEffect.flags & tilt) ? sizeEffect.tiltMaximum : 0
-  if (tiltMaximum > 100 && sizeEffect?.tiltCurve && sizeEffect.tiltCurve !== 'invalid') {
-    detail.sizeTiltMax = Math.min(200, tiltMaximum)
+  const sizeTiltMaximum = tiltMaximum(sizeEffect)
+  if (sizeTiltMaximum > 100 && sizeEffect?.tiltCurve && sizeEffect.tiltCurve !== 'invalid') {
+    detail.sizeTiltMax = Math.min(200, sizeTiltMaximum)
   }
   setAmount('sizeSpeed', sizeEffect, velocity)
   setAmount('opacityPressure', opacityEffect, pressure)
   setAmount('opacityRandom', opacityEffect, random)
   setAmount('opacityTilt', opacityEffect, tilt)
+  const opacityTiltMaximum = tiltMaximum(opacityEffect)
+  if (opacityTiltMaximum > 100 && opacityEffect?.tiltCurve && opacityEffect.tiltCurve !== 'invalid') {
+    detail.opacityTiltMax = Math.min(200, opacityTiltMaximum)
+  }
   setAmount('opacitySpeed', opacityEffect, velocity)
   setAmount('densityPressure', flowEffect, pressure)
   setAmount('densityTilt', flowEffect, tilt)
@@ -207,15 +215,15 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
   setAmount('densityRandom', flowEffect, random)
   setAmount('thicknessPressure', thicknessEffect, pressure)
   const curves = [
-    ['sizeTiltCurve', sizeEffect, tilt, 'size tilt'],
+    ['sizeTiltCurve', sizeEffect, tilt, 'size tilt', sizeTiltMaximum],
     ['opacityPressureCurve', opacityEffect, pressure, 'opacity pressure'],
-    ['opacityTiltCurve', opacityEffect, tilt, 'opacity tilt'],
+    ['opacityTiltCurve', opacityEffect, tilt, 'opacity tilt', opacityTiltMaximum],
     ['densityPressureCurve', flowEffect, pressure, 'density pressure'],
     ['densityTiltCurve', flowEffect, tilt, 'density tilt'],
     ['thicknessPressureCurve', thicknessEffect, pressure, 'thickness pressure'],
   ] as const
-  for (const [key, effect, input, label] of curves) {
-    if (!amount(effect, input) && (key !== 'sizeTiltCurve' || tiltMaximum <= 100)) continue
+  for (const [key, effect, input, label, maximum = 100] of curves) {
+    if (!amount(effect, input) && maximum <= 100) continue
     const isTilt = input === tilt
     const curve = importCurve(isTilt ? effect?.tiltCurve : effect?.pressureCurve, label, notes, isTilt)
     if (curve?.some((value, index) => Math.abs(value - detailDefaults[key][index]) > 1e-6)) detail[key] = curve
@@ -228,8 +236,10 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
     (thicknessEffect?.flags && thicknessEffect.flags & ~pressure)) {
     notes.add('Some pen dynamics use a simpler response in Sketchlet.')
   }
-  if ((tiltMaximum && tiltMaximum !== (detail.sizeTiltMax ?? 100)) || [opacityEffect, flowEffect].some((effect) =>
-    effect && effect.flags & tilt && effect.tiltMaximum !== 0 && effect.tiltMaximum !== 100)) {
+  const flowTiltMaximum = tiltMaximum(flowEffect)
+  if ((sizeTiltMaximum && sizeTiltMaximum !== (detail.sizeTiltMax ?? 100)) ||
+    (opacityTiltMaximum && opacityTiltMaximum !== (detail.opacityTiltMax ?? 100)) ||
+    (flowTiltMaximum && flowTiltMaximum !== 100)) {
     notes.add('Some CSP tilt limits could not be reproduced.')
   }
 

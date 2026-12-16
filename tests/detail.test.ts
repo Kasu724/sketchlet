@@ -63,7 +63,7 @@ test.each([
   null, [], { badKey: 1 }, { opacityTilt: '50' }, { opacitySpeed: NaN }, { sizeTilt: undefined },
   { pressureCurve: [0, 25, 50, 75] }, { pressureCurve: [0, 25, undefined, 75, 100] }, { pressureCurve: [0, 25, 50, 75, 101] },
   { opacityPressureCurve: [0, 25] }, { densityTiltCurve: [0, 25, 50, 75, Infinity] }, { thicknessPressureCurve: 'linear' },
-  { sizeTiltMax: 201 }, { sizeTiltMax: 50 }, { densitySpeed: 101 },
+  { sizeTiltMax: 201 }, { sizeTiltMax: 50 }, { opacityTiltMax: 99 }, { opacityTiltMax: 201 }, { densitySpeed: 101 },
   { spray: 1 }, { blend: 'invalid' }, { repeat: 'shuffle' }, { continuous: 1 }, { particles: 2.5 }, { textureScale: 9 }, { angleRandom: 181 },
   { particleAngle: -1 }, { textureBrightness: -101 }, { dualAngle: 181 }, { dualFlow: 0 }, { edge: 21 }, { areaScale: -11 },
 ])('rejects an invalid sparse brush setting %j', (detail) => {
@@ -244,6 +244,7 @@ test.each([
   { densityTilt: 80, densityTiltCurve: [0, 10, 30, 50, 100] },
   { densitySpeed: 40 },
   { sizeTiltMax: 150, sizeTiltCurve: [0, 15, 30, 90, 100] },
+  { opacityTiltMax: 150, opacityTiltCurve: [0, 15, 30, 90, 100] },
 ] as BrushDetail[])('records pen motion when only %j requires it', (detail) => {
   const element = canvas()
   const drawing = new Drawing(element)
@@ -254,6 +255,18 @@ test.each([
   element.dispatchEvent(pointer('pointerup', { clientX: 40 }, 50))
   expect(firstStroke(drawing).motion).toEqual([0, 0, 0, 0.5, 0.5, 0])
   expect(readDocument(drawing.getDocument()).operations[0]).toMatchObject({ brush: { detail } })
+})
+
+test('ignores amplified opacity tilt for non-pen input without changing the preset', () => {
+  const element = canvas()
+  const drawing = new Drawing(element)
+  const detail = { opacityTiltMax: 150 }
+  const input = new Input(element, drawing, () => ({ ...pen, brush: { ...solid, detail } }), () => {})
+  input.connect()
+  element.dispatchEvent(pointer('pointerdown', { pointerType: 'touch' }))
+  element.dispatchEvent(pointer('pointerup', { pointerType: 'touch' }, 50))
+  expect(firstStroke(drawing).brush?.detail).toEqual({ ...detail, ignoreTilt: true })
+  expect(detail).not.toHaveProperty('ignoreTilt')
 })
 
 test('records varying pen pressure for thickness when brush size pressure is off', () => {
