@@ -61,6 +61,10 @@ export function brushDynamics(host: SketchletCanvas, current: () => BrushPreset,
   const panel = document.createElement('div')
   panel.className = 'dynamics'
   panel.setAttribute('role', 'dialog')
+  panel.tabIndex = -1
+  panel.addEventListener('click', () => {
+    if (!panel.hidden && !host.shadowRoot!.activeElement) panel.focus({ preventScroll: true })
+  })
   panel.hidden = true
   studio.append(panel)
   let anchor: HTMLButtonElement | undefined

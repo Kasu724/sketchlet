@@ -37,23 +37,6 @@ export class Navigation {
     private readonly finish: () => void,
     private readonly resize: () => void,
   ) {
-    canvas.addEventListener('keydown', event => {
-      if (event.key === 'Alt') {
-        this.#alt = true
-        this.cursor()
-      } else this.#key(event)
-    })
-    canvas.addEventListener('keyup', event => {
-      if (event.key === 'Alt') {
-        this.#alt = false
-        this.cursor()
-      }
-      if (event.code === 'Space' && this.#space) this.#temporary(false)
-    })
-    canvas.addEventListener('blur', () => {
-      this.#alt = false
-      this.#temporary(false)
-    })
     canvas.addEventListener('pointermove', event => {
       const drag = this.#drag
       if (!drag || drag.id !== event.pointerId) return
@@ -125,8 +108,8 @@ export class Navigation {
     if (this.host.disabled || this.#drag || event.defaultPrevented || event.buttons ||
         (!event.deltaX && !event.deltaY)) return
     const zooming = event.ctrlKey || event.metaKey
-    // Leave ordinary page scrolling alone until this drawing surface has focus.
-    if (!zooming && !this.canvas.matches(':focus')) return
+    // Panel controls share the drawing surface's keyboard and wheel scope.
+    if (!zooming && !this.host.matches(':focus-within')) return
     event.preventDefault()
     this.finish()
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.canvas.parentElement!.clientHeight : 1
@@ -348,8 +331,21 @@ export class Navigation {
     }
   }
 
-  #key(event: KeyboardEvent) {
-    if (this.host.disabled || event.defaultPrevented || event.isComposing || event.altKey) return
+  releaseKeys(event?: KeyboardEvent) {
+    if (this.#alt && (!event || event.key === 'Alt')) {
+      this.#alt = false
+      this.cursor()
+    }
+    if ((!event || event.code === 'Space') && this.#space) this.#temporary(false)
+  }
+
+  keyDown(event: KeyboardEvent) {
+    if (event.key === 'Alt') {
+      this.#alt = true
+      this.cursor()
+      return
+    }
+    if (event.altKey) return
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
     if (command) {

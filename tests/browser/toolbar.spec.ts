@@ -186,56 +186,109 @@ test('clear and undo return focus to the canvas and drawing lock preserves histo
   expect(await operations(page)).toEqual([...original, { type: 'clear' }])
 })
 
-test('undo shortcuts act on the canvas and leave panel controls alone', async ({ page }) => {
+test('panel clicks enable canvas shortcuts and clicking the Sketchlet header suspends them', async ({ page }) => {
   const widget = pad(page)
-  const surface = canvas(page)
-  await surface.click()
+  const zoom = widget.locator('[data-id=percent]')
+  const preset = button(page, 'Calligraphy')
+  const flip = button(page, 'Navigator flip horizontally')
+  const layer = button(page, 'Layer 1')
+  const brand = page.getByRole('heading', { name: 'Sketchlet', exact: true })
+  await canvas(page).click()
   const original = await operations(page)
 
-  for (const control of [
-    widget.getByRole('spinbutton', { name: 'Brush size value' }),
-    widget.getByRole('slider', { name: 'Brush size', exact: true }),
-    widget.getByLabel('Hex color'),
-    button(page, 'Pen'),
-  ]) {
-    await control.focus()
-    await expect(control).toBeFocused()
-    await control.press('Control+z')
-    expect(await operations(page)).toEqual(original)
-  }
-  await surface.focus()
-  await surface.press('Control+Shift+z')
-  expect(await operations(page)).toEqual(original)
-  await surface.press('Meta+z')
-  await expect(surface).toBeFocused()
-  await expect(surface).toHaveCSS('outline-style', 'none')
+  await brand.click()
+  await preset.click()
+  await expect(preset).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas(page)).toBeFocused()
+  await page.keyboard.press('Control+=')
+  await expect(zoom).toHaveText('125%')
+
+  await flip.click()
+  await expect(flip).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Control+-')
+  await expect(zoom).toHaveText('100%')
+
+  await layer.click()
+  await page.keyboard.press('Control+z')
   expect(await operations(page)).toEqual([])
+  await page.keyboard.press('Control+Shift+z')
+  expect(await operations(page)).toEqual(original)
+
+  await brand.click()
+  await expect(canvas(page)).not.toBeFocused()
+  await page.keyboard.press('Control+=')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('e')
+  await expect(zoom).toHaveText('100%')
+  await expect(button(page, 'Pen')).toHaveAttribute('aria-pressed', 'true')
+  expect(await operations(page)).toEqual(original)
+
+  // The center of the layer stack is empty below the single layer row.
+  await widget.getByRole('list', { name: 'Layer stack', exact: true }).click()
+  await page.keyboard.press('e')
+  await expect(button(page, 'Eraser')).toHaveAttribute('aria-pressed', 'true')
+
+  await widget.getByRole('slider', { name: 'Brush size', exact: true }).click()
+  await page.keyboard.press('Control+Shift++')
+  await expect(zoom).toHaveText('125%')
+  await page.keyboard.press('Control+0')
+  await expect(zoom).toHaveText('100%')
+  await page.keyboard.press('b')
+  await expect(button(page, 'Pen')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('redo shortcuts restore undone strokes only on the focused canvas and new ink discards redo', async ({ page }) => {
+test('text and numeric panel fields keep native undo and redo', async ({ page }) => {
+  const widget = pad(page)
+  const surface = canvas(page)
+  const hex = widget.getByLabel('Hex color')
+  const size = widget.getByRole('spinbutton', { name: 'Brush size value' })
+  await surface.click()
+  const first = await operations(page)
+  await surface.click({ position: { x: 42, y: 42 } })
+  await page.keyboard.press('Control+z')
+  expect(await operations(page)).toEqual(first)
+
+  for (const [field, key] of [[hex, 'e'], [size, '8']] as const) {
+    const original = await field.inputValue()
+    await field.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press(key)
+    await expect(field).toHaveValue(key)
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(field).toHaveValue(original)
+    expect(await operations(page)).toEqual(first)
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    expect(await operations(page)).toEqual(first)
+    await page.keyboard.press('ControlOrMeta+y')
+    expect(await operations(page)).toEqual(first)
+    await expect(field).toHaveValue(key)
+  }
+  await expect(button(page, 'Pen')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('redo shortcuts restore undone strokes and new ink discards redo', async ({ page }) => {
   const surface = canvas(page)
   const redo = button(page, 'Redo')
   await surface.click()
   const first = await operations(page)
   await surface.click({ position: { x: 42, y: 42 } })
   const both = await operations(page)
-  await surface.press('Control+z')
-  await surface.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
   expect(await operations(page)).toEqual([])
   await expect(redo).toBeEnabled()
-  const field = pad(page).getByLabel('Hex color')
-  await field.press('Control+Shift+z')
-  await field.press('Control+y')
-  expect(await operations(page)).toEqual([])
-  await surface.press('Control+Shift+z')
+  await page.keyboard.press('Control+Shift+z')
   expect(await operations(page)).toEqual(first)
-  await surface.press('Control+y')
+  await page.keyboard.press('Control+y')
   expect(await operations(page)).toEqual(both)
   await expect(redo).toBeDisabled()
-  await surface.press('Meta+z')
-  await surface.press('Meta+Shift+z')
+  await page.keyboard.press('Meta+z')
+  expect(await operations(page)).toEqual(first)
+  await expect(surface).toBeFocused()
+  await expect(surface).toHaveCSS('outline-style', 'none')
+  await page.keyboard.press('Meta+Shift+z')
   expect(await operations(page)).toEqual(both)
-  await surface.press('Control+z')
+  await page.keyboard.press('Control+z')
   await surface.click({ position: { x: 80, y: 55 } })
   await expect(redo).toBeDisabled()
   expect(await operations(page)).not.toEqual(both)
@@ -269,5 +322,19 @@ test('a bounded Studio host keeps its canvas and history controls in view across
       expect(control.height).toBeGreaterThanOrEqual(24)
     }
     expect(await operations(page)).toEqual(original)
+  }
+})
+
+test('pressing a disabled panel button restores shortcuts without activating it', async ({ page }) => {
+  const zoom = pad(page).locator('[data-id=percent]')
+  for (const name of ['Undo', 'Delete layer']) {
+    await page.locator('.site-header').click()
+    const disabled = button(page, name)
+    await expect(disabled).toBeDisabled()
+    await disabled.click({ force: true })
+    await page.keyboard.press('Control+=')
+    await expect(zoom).toHaveText('125%')
+    await page.keyboard.press('Control+0')
+    expect(await operations(page)).toEqual([])
   }
 })

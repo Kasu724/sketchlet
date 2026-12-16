@@ -163,7 +163,9 @@ Choose **OK** or press Enter to apply. Choose **Cancel** or press Escape to disc
 
 ### Studio shortcuts
 
-Click the sheet or its surrounding gray area to focus the canvas. Pan, zoom and rotation can start anywhere in that area. Drawing, erasing, filling and sampling colors must start on the sheet. Use Command in place of Ctrl on Mac. Zoom, pan, rotation and flipping affect the view only. Downloaded images retain the original orientation and dimensions.
+Click the canvas, its gray surround or any panel to use drawing shortcuts. Clicking the Sketchlet site header returns shortcuts to the page. While editing text or a number, typing and undo/redo stay in the field. Use Command in place of Ctrl on Mac.
+
+Pan, zoom and rotation can start on the sheet or its gray surround. Drawing, erasing, filling and sampling colors must start on the sheet. Zoom, pan, rotation and flipping affect the view only. Downloaded images retain the original orientation and dimensions.
 
 Drag either scrollbar to pan, click the track to move a page, or focus a scrollbar and use the arrow keys, Page Up, Page Down, Home or End. Once the canvas has focus, the wheel pans vertically and Shift + wheel pans horizontally. Ctrl + wheel and the zoom shortcuts keep the point under the pointer in place until you reach the pan limits. A zoom drag anchors at its start. The toolbar buttons zoom around the center of the view.
 
@@ -354,7 +356,7 @@ This reader loads versions 1–7. Sketchlet writes the earliest version that can
 
 Minimum targets are Chrome and Edge 105, Android Chrome 105, Firefox 110, Safari and iOS Safari 16.4. These are design targets for native custom elements, Pointer Events, ResizeObserver and modern CSS. Coalesced events are optional. Browser automation covers current Playwright Chromium, Firefox and WebKit engines. Real mobile and pen hardware require separate checks.
 
-Toolbar actions and settings support the keyboard. Moving panes and adjusting their height requires a pointer. Undo and redo shortcuts apply only while the canvas has focus. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
+Toolbar actions and settings support the keyboard. Moving panes and adjusting their height requires a pointer. Canvas shortcuts stay within the focused Sketchlet instance. Drawing needs a pointing device. Hosts should provide an alternate workflow where needed.
 
 ## License
 

@@ -77,7 +77,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <div class="drop" hidden></div>
     </div>
     <dialog><button data-id="close" aria-label="Close">×</button><strong>Canvas shortcuts</strong>
-      <p>Click the sheet or the gray area around it first. Use ⌘ on Mac.</p>
+      <p>Click the canvas or any panel to use shortcuts. Use ⌘ on Mac.</p>
       <dl><dt>Pen · Eraser · Eyedropper</dt><dd>B · E · I</dd>
       <dt>Fill · Line and shape</dt><dd>G · U</dd>
       <dt>Selection area · Move layer</dt><dd>S · V</dd>
@@ -102,6 +102,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   </div>`
   const get = (selector: string) => root.querySelector<HTMLElement>(selector)!
   const control = (name: string) => root.querySelector<HTMLButtonElement>('[data-id="' + name + '"]')!
+  const studio = get('.studio')
   const workspace = get('.workspace')
   const viewport = get('.viewport')
   viewport.prepend(canvas)
@@ -144,18 +145,62 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     focus()
   }
   colors.ink.onclick = toggleInk
-  const shortcut = (event: KeyboardEvent) => {
-    if (event.target === canvas && !event.defaultPrevented && !event.isComposing && event.key.toLowerCase() === 'c' &&
-        !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat) {
+  // Pointer actions return to drawing. Leave keyboard navigation and controls
+  // with their own editing or popup focus alone.
+  const editing = 'input[type=text], input:not([type]), input[type=number], textarea, [contenteditable=true]'
+  // Disabled buttons receive pointer events but never send a click.
+  workspace.addEventListener('pointerdown', event => {
+    if (event.isPrimary && !event.button && !host.disabled && (event.target as Element).closest(':disabled')) {
+      event.preventDefault()
+      focus()
+    }
+  })
+  workspace.addEventListener('click', event => {
+    if (!event.detail || host.disabled || event.defaultPrevented) return
+    const target = event.target as Element
+    if (target.closest('.viewport, .preset-popup, select')) return
+    const active = root.activeElement
+    if (active && (!workspace.contains(active) || active.matches(editing) ||
+      active.matches('input, select, [role=slider], [role=scrollbar], [role=tab]'))) return
+    focus()
+  })
+  studio.addEventListener('keyup', event => nav.releaseKeys(event))
+  studio.addEventListener('focusout', () => nav.releaseKeys())
+  studio.addEventListener('keydown', event => {
+    if (host.disabled || event.isComposing) return
+    const target = event.target as Element
+    if (target.closest('dialog, .preset-popup')) return
+    const command = event.ctrlKey || event.metaKey
+    const key = event.key.toLowerCase()
+    if (target.matches(editing)) {
+      // Keep native editing (including undo) while the field has the caret.
+      if ((key === 'enter' || key === 'escape') && !root.activeElement) focus()
+      if (command && !event.defaultPrevented) nav.keyDown(event)
+      return
+    }
+    if (event.defaultPrevented) return
+    if (target !== canvas && !command && (key === 'escape' || target.matches('select') ||
+        (key === ' ' && target.matches('button, input[type=checkbox], input[type=color]')))) return
+    nav.keyDown(event)
+    // A tool switch may remove the panel control that handled the key.
+    if (event.defaultPrevented && !command && key !== ' ' && workspace.contains(target)) focus()
+    if (event.defaultPrevented || event.altKey) return
+    selection.shortcut(event)
+    if (event.defaultPrevented) return
+    if (command) {
+      if (key === 'z' && !event.shiftKey) {
+        if (host.undo()) event.preventDefault()
+      } else if ((key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey)) {
+        if (host.redo()) event.preventDefault()
+      }
+    } else if (key === 'c' && !event.repeat) {
       event.preventDefault()
       toggleInk()
-    }
-    if (event.target === canvas && !host.disabled && event.key === '?' && !event.ctrlKey && !event.metaKey) {
+    } else if (key === '?') {
       event.preventDefault()
       dialog.showModal()
     }
-  }
-  workspace.addEventListener('keydown', shortcut)
+  })
   control('layout').onclick = () => { cancel(); windows.reset(); rail.reset(); delete workspace.dataset.panels }
   control('layers').onclick = () => {
     if (workspace.dataset.panels === 'right') dismiss()
@@ -214,16 +259,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       : fill ? fills.name + '   /   ' + host.color.toUpperCase() : (figure ? figures.name : nav.auxiliary ? control(nav.auxiliary).getAttribute('aria-label') : brushes.current().name)
       + '   /   ' + brushes.current().size + ' px   /   ' + (nav.mode === 'pen' && colors.transparent() ? 'Transparent ink' : host.color.toUpperCase())
   }
-  workspace.addEventListener('keydown', event => {
-    if (host.disabled || event.defaultPrevented || event.isComposing || event.altKey ||
-      !(event.ctrlKey || event.metaKey) || event.target !== canvas) return
-    const key = event.key.toLowerCase()
-    if (key === 'z' && !event.shiftKey) {
-      if (host.undo()) event.preventDefault()
-    } else if ((key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey)) {
-      if (host.redo()) event.preventDefault()
-    }
-  })
 
   function cancel() {
     selection.cancel()

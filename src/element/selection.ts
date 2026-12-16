@@ -121,8 +121,8 @@ export function selectionUI(host: SketchletCanvas, nav: Navigation, canvas: HTML
     launcher.append(button)
     return button
   })
-  viewport.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || !drawing.selection || host.disabled) return
+  function shortcut(event: KeyboardEvent) {
+    if (!drawing.selection) return
     const key = event.key.toLowerCase()
     const cmd = event.ctrlKey || event.metaKey
     const index = cmd ? key === 'd' ? 0 : key === 'i' && event.shiftKey ? 1 : key === 't' ? 6 : -1
@@ -130,7 +130,7 @@ export function selectionUI(host: SketchletCanvas, nav: Navigation, canvas: HTML
     if (index < 0) return
     event.preventDefault()
     guard(() => run(index))
-  })
+  }
 
   function sync(shown: boolean) {
     tools.sync(shown)
@@ -155,7 +155,7 @@ export function selectionUI(host: SketchletCanvas, nav: Navigation, canvas: HTML
 
   return {
     content: tools.content, properties: tools.properties, get name() { return tools.name },
-    sync, guard, active: transform.active,
+    sync, guard, shortcut, active: transform.active,
     cancel() {
       pending = undefined
       if (prompt.open) prompt.close()
