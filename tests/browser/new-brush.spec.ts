@@ -125,7 +125,7 @@ test('creating a pen starts with fresh settings even from a locked imported brus
   const stroke = (await snapshot(page)).operations.at(-1)
   expect(stroke).toMatchObject({ tool: 'pen', size: 6, brush: { opacity: 100, roundness: 100, pressure: true } })
   expect(stroke).not.toHaveProperty('brush.tip')
-  expect(stroke).toHaveProperty('brush.detail.pressureCurve', [0, 25, 50, 75, 100])
+  expect(stroke).toHaveProperty('brush.detail.pressureCurve', [0, 0, 100, 100])
 })
 
 test('a new eraser has its own defaults and stays in the eraser list', async ({ page }) => {

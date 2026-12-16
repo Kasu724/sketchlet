@@ -9,10 +9,7 @@ export const dynamicsGraphStyles = `
   position:relative; height:160px; border:1px solid #82848b; background:#3b3d42;
   touch-action:none; cursor:crosshair
 }
-.dynamics-graph .curve-plot {
-  inset:4px; border-color:#ffffff52;
-  background-image:linear-gradient(to right,#ffffff52 1px,transparent 1px),linear-gradient(to bottom,#ffffff52 1px,transparent 1px)
-}
+.dynamics-graph .curve-plot { inset:4px; --grid-line:#ffffff52 }
 .dynamics-graph .curve-line { stroke:#f5f5f7; stroke-width:1px }
 .dynamics-graph .curve-point { border-radius:0 }
 .dynamics-graph .curve-point::after { width:7px; height:7px; border:0; border-radius:0; background:#aa8af4 }

@@ -1,4 +1,4 @@
-import { detailDefaults, type BrushPreset, type SketchletCanvas } from '../contract.js'
+import type { BrushPreset, SketchletCanvas } from '../contract.js'
 import { curveFor, setDetail } from './brush-fields.js'
 import { responseCurve } from './pressure-curve.js'
 import { enhanceSliders } from './sliders.js'
@@ -150,7 +150,7 @@ export function brushDynamics(host: SketchletCanvas, current: () => BrushPreset,
           // Keep an explicit zero minimum on the curve renderer. Without a
           // curve, removing the last override restores the legacy 50–150% range.
           if (key === 'pressure' && value.minimum === 0 && !brush.detail?.pressureCurve) {
-            setDetail(brush, 'pressureCurve', [...detailDefaults.pressureCurve])
+            setDetail(brush, 'pressureCurve', [0, 0, 100, 100])
           }
           update()
         }

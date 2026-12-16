@@ -21,6 +21,20 @@ const open = (page: Page) => host(page).getByRole('button', { name: 'Brush edito
 const close = (page: Page) => control(page, 'Close brush editor').click()
 const set = (page: Page, name: string, value: number) =>
   editor(page).getByRole('slider', { name, exact: true }).fill(String(value))
+const shape = (group: Locator, name: string) => group.getByRole('button', { name, exact: true })
+
+async function center(locator: Locator) {
+  const { x, y, width, height } = (await locator.boundingBox())!
+  return { x: x + width / 2, y: y + height / 2 }
+}
+
+async function dragPoint(page: Page, handle: Locator, x: number, y: number) {
+  const start = await center(handle)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(x, y, { steps: 4 })
+  await page.mouse.up()
+}
 
 async function line(page: Page) {
   const rect = (await host(page).locator('canvas').boundingBox())!
@@ -69,10 +83,10 @@ test('live test strokes, pressure points, property eyes and saved defaults belon
   const sizeButton = trigger(win, 'Brush Size')
   const size = dynamics(page, 'Brush Size')
   await sizeButton.click()
-  await curve(size, 'Size pressure curve').getByRole('button', { name: 'Soft' }).click()
+  await shape(curve(size, 'Size pressure curve'), 'Soft').click()
   const middle = point(size, 'Size pressure curve', '50% pressure')
   await middle.press('ArrowUp')
-  await expect(middle).toHaveAttribute('aria-valuenow', '74')
+  await expect(middle).toHaveAttribute('aria-valuenow', '76')
   await expect(band).not.toHaveAttribute('src', before!)
   await page.keyboard.press('Escape')
   await expect(size).toBeHidden()
@@ -94,12 +108,12 @@ test('live test strokes, pressure points, property eyes and saved defaults belon
   await prop(page).getByRole('button', { name: 'Sub Tool Detail' }).click()
   await category(page, 'Brush Size')
   await sizeButton.click()
-  await expect(middle).toHaveAttribute('aria-valuenow', '74')
+  await expect(middle).toHaveAttribute('aria-valuenow', '76')
   await page.keyboard.press('Escape')
   await close(page)
   await line(page)
   expect((await snapshot(page)).operations[0]).toMatchObject({
-    size: 84, brush: { detail: { pressureCurve: [0,50,74,90,100], adjustSpeed: true } },
+    size: 84, brush: { detail: { pressureCurve: [0, 0, 50, 76, 100, 100], adjustSpeed: true } },
   })
   await host(page).getByRole('button', { name: 'Eraser', exact: true }).click()
   await host(page).getByRole('tab', { name: 'Tool Property' }).click()
@@ -118,6 +132,7 @@ test('size dynamics share minimums and curves across Tool Property, Brush Size a
   await expect(pressure).toBeChecked()
   await expect(minimum).toHaveValue('0')
   await minimum.fill('20')
+  await shape(curve(size, 'Size pressure curve'), 'Soft').click()
   await pressurePoint.press('Shift+ArrowDown')
   await pressure.uncheck()
   await expect(minimum).toBeDisabled()
@@ -129,7 +144,7 @@ test('size dynamics share minimums and curves across Tool Property, Brush Size a
   await expect(pressure).not.toBeChecked()
   await pressure.check()
   await expect(minimum).toHaveValue('20')
-  await expect(pressurePoint).toHaveAttribute('aria-valuenow', '40')
+  await expect(pressurePoint).toHaveAttribute('aria-valuenow', '65')
   await toggle(size, 'Tilt').check()
   await range(size, 'Tilt minimum').fill('85')
   await range(size, 'Tilt maximum').fill('150')
@@ -151,13 +166,107 @@ test('size dynamics share minimums and curves across Tool Property, Brush Size a
   await line(page)
   expect((await snapshot(page)).operations[0]).toMatchObject({ brush: { pressure: true, detail: {
     minSize: 20,
-    pressureCurve: [0, 25, 40, 75, 100],
+    pressureCurve: [0, 0, 50, 65, 100, 100],
     sizeTilt: 15,
     sizeTiltMax: 150,
-    sizeTiltCurve: [100, 75, 50, 25, 100],
+    sizeTiltCurve: [0, 100, 100, 100],
     sizeSpeed: 36,
     sizeRandom: 22,
   } } })
+})
+
+test('clicking the response line and the graph adds points that can be dragged and removed', async ({ page }) => {
+  await open(page)
+  await trigger(editor(page), 'Brush Size').click()
+  const size = dynamics(page, 'Brush Size')
+  const group = curve(size, 'Size pressure curve')
+  const handles = group.locator('.curve-point')
+  const line = group.locator('path.curve-line')
+  const { x, y, width, height } = (await group.locator('.curve-plot').boundingBox())!
+  const graphX = (input: number) => x + width * input / 100
+  const graphY = (output: number) => y + height * (100 - output) / 100
+  const input = async (index: number) => ((await center(handles.nth(index))).x - x) / width * 100
+  const output = async (index: number) => Number(await handles.nth(index).getAttribute('aria-valuenow'))
+
+  await expect(handles).toHaveCount(2)
+  const onLine = await line.evaluate((path: SVGPathElement) => {
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!)
+    return { x: point.x, y: point.y }
+  })
+  await page.mouse.click(onLine.x, onLine.y)
+  await expect(handles).toHaveCount(3)
+  expect(Math.abs(await input(1) - 50)).toBeLessThanOrEqual(1)
+  expect(Math.abs(await output(1) - 50)).toBeLessThanOrEqual(1)
+
+  await dragPoint(page, handles.nth(1), graphX(40), graphY(20))
+  expect(Math.abs(await input(1) - 40)).toBeLessThanOrEqual(1)
+  expect(Math.abs(await output(1) - 20)).toBeLessThanOrEqual(1)
+  await expect(line).toHaveAttribute('d', /[Qq]/)
+
+  await page.mouse.click(graphX(75), graphY(45))
+  await expect(handles).toHaveCount(4)
+  const neighbor = await input(2)
+  expect(Math.abs(neighbor - 75)).toBeLessThanOrEqual(1)
+  await dragPoint(page, handles.nth(1), graphX(95), graphY(72))
+  expect(await input(1)).toBeLessThan(neighbor)
+  expect(neighbor - await input(1)).toBeLessThanOrEqual(1)
+  expect(await input(2)).toBe(neighbor)
+  expect(Math.abs(await output(1) - 72)).toBeLessThanOrEqual(1)
+
+  await dragPoint(page, handles.nth(1), graphX(65), y + height + 30)
+  await expect(handles).toHaveCount(3)
+  expect(await input(1)).toBe(neighbor)
+  expect(Math.abs(await output(1) - 45)).toBeLessThanOrEqual(1)
+
+  const start = point(size, 'Size pressure curve', '0% pressure')
+  await dragPoint(page, start, graphX(20), graphY(70))
+  expect(Math.abs(await input(0))).toBeLessThanOrEqual(1)
+  expect(Math.abs(await output(0) - 70)).toBeLessThanOrEqual(1)
+  await dragPoint(page, start, graphX(25), y + height + 30)
+  await expect(handles).toHaveCount(3)
+  await expect(start).toBeVisible()
+})
+
+test('response presets set handle count and accept directional edits and removal from the keyboard', async ({ page }) => {
+  await open(page)
+  await trigger(editor(page), 'Brush Size').click()
+  const size = dynamics(page, 'Brush Size')
+  const group = curve(size, 'Size pressure curve')
+  const handles = group.getByRole('slider')
+  const at = (input: number) => point(size, 'Size pressure curve', `${input}% pressure`)
+
+  await shape(group, 'Soft').click()
+  await expect(handles).toHaveCount(3)
+  await expect(at(50)).toHaveAttribute('aria-valuenow', '75')
+  await shape(group, 'Firm').click()
+  await expect(handles).toHaveCount(3)
+  await expect(at(50)).toHaveAttribute('aria-valuenow', '25')
+  await at(50).press('ArrowRight')
+  await expect(at(51)).toBeFocused()
+  await expect(at(51)).toHaveAttribute('aria-valuenow', '25')
+  await at(51).press('Shift+ArrowLeft')
+  await at(41).press('Shift+ArrowUp')
+  await at(41).press('ArrowDown')
+  await expect(at(41)).toHaveAttribute('aria-valuenow', '34')
+  await at(41).press('Delete')
+  await expect(handles).toHaveCount(2)
+  await at(0).press('Insert')
+  await expect(at(50)).toBeFocused()
+  await expect(at(50)).toHaveAttribute('aria-valuenow', '50')
+  await at(50).press('Backspace')
+  await expect(handles).toHaveCount(2)
+  await at(0).press('ArrowRight')
+  await at(0).press('Delete')
+  await at(100).press('ArrowLeft')
+  await at(100).press('Backspace')
+  await expect(at(0)).toHaveAttribute('aria-valuenow', '0')
+  await expect(at(100)).toHaveAttribute('aria-valuenow', '100')
+
+  await shape(group, 'Firm').click()
+  await shape(group, 'Linear').click()
+  await expect(handles).toHaveCount(2)
+  await expect(at(0)).toHaveAttribute('aria-valuenow', '0')
+  await expect(at(100)).toHaveAttribute('aria-valuenow', '100')
 })
 
 test('dragging a tilt point and typing a limit update the brush before an outside click', async ({ page }) => {
@@ -165,13 +274,16 @@ test('dragging a tilt point and typing a limit update the brush before an outsid
   const size = dynamics(page, 'Brush Size')
   await trigger(editor(page), 'Brush Size').click()
   await toggle(size, 'Tilt').check()
-  const grid = curve(size, 'Size tilt curve').locator('.curve-plot')
-  const plot = (await grid.boundingBox())!
-  await page.mouse.move(plot.x + plot.width * .25, plot.y + plot.height * .75)
-  await page.mouse.down()
-  await page.mouse.move(plot.x + plot.width * .25, plot.y + plot.height * .2, { steps: 4 })
-  await page.mouse.up()
-  const handle = point(size, 'Size tilt curve', '67.5° tilt')
+  const group = curve(size, 'Size tilt curve')
+  const plot = (await group.locator('.curve-plot').boundingBox())!
+  const horizontal = point(size, 'Size tilt curve', 'horizontal tilt (90°)')
+  const upright = point(size, 'Size tilt curve', 'upright tilt (0°)')
+  expect((await center(horizontal)).x).toBeLessThan((await center(upright)).x)
+  await shape(group, 'Soft').click()
+  const middle = point(size, 'Size tilt curve', '45° tilt')
+  await expect(middle).toHaveAttribute('aria-valuenow', '75')
+  await dragPoint(page, middle, plot.x + plot.width * .25, plot.y + plot.height * .2)
+  const handle = group.getByRole('slider', { name: /Output at [\d.]+° tilt/ })
   expect(Math.abs(Number(await handle.getAttribute('aria-valuenow')) - 80)).toBeLessThanOrEqual(1)
   await size.getByRole('spinbutton', { name: 'Tilt minimum value' }).fill('31')
   await category(page, 'Ink')
@@ -182,6 +294,14 @@ test('dragging a tilt point and typing a limit update the brush before an outsid
   await size.getByRole('button', { name: 'Close dynamics' }).click()
   await expect(size).toBeHidden()
   await expect(editor(page)).toBeVisible()
+  await close(page)
+  await line(page)
+  const stroke = (await snapshot(page)).operations[0]
+  if (stroke.type !== 'stroke') throw Error('missing stroke')
+  const [firstX, firstY, middleX, middleY, lastX, lastY] = stroke.brush!.detail!.sizeTiltCurve!
+  expect([firstX, firstY, lastX, lastY]).toEqual([0, 100, 100, 0])
+  expect(Math.abs(middleX - 75)).toBeLessThanOrEqual(1)
+  expect(Math.abs(middleY - 80)).toBeLessThanOrEqual(1)
 })
 
 test('opacity dynamics remember disabled settings and apply only to subsequent strokes', async ({ page }) => {
@@ -190,12 +310,13 @@ test('opacity dynamics remember disabled settings and apply only to subsequent s
   await trigger(prop(page), 'Opacity').click()
   const pressure = toggle(opacity, 'Pen pressure')
   const minimum = range(opacity, 'Pen pressure minimum')
-  const pressurePoint = point(opacity, 'Opacity pressure curve', '25% pressure')
+  const pressurePoint = point(opacity, 'Opacity pressure curve', '50% pressure')
   await expect(pressure).not.toBeChecked()
   await expect(minimum).toBeDisabled()
   await expect(inertCurve(opacity, 'Opacity pressure curve')).toHaveCount(1)
   await pressure.check()
   await minimum.fill('33')
+  await shape(curve(opacity, 'Opacity pressure curve'), 'Firm').click()
   await pressurePoint.press('ArrowUp')
   await pressure.uncheck()
   await expect(inertCurve(opacity, 'Opacity pressure curve')).toHaveCount(1)
@@ -222,10 +343,10 @@ test('opacity dynamics remember disabled settings and apply only to subsequent s
   expect(strokes[0]).toEqual(first)
   expect(strokes[1]).toMatchObject({ brush: { detail: {
     opacityPressure: 67,
-    opacityPressureCurve: [0, 26, 50, 75, 100],
+    opacityPressureCurve: [0, 0, 50, 26, 100, 100],
     opacityTilt: 35,
     opacityTiltMax: 135,
-    opacityTiltCurve: [90, 75, 50, 25, 0],
+    opacityTiltCurve: [0, 90, 100, 0],
   } } })
 })
 
@@ -237,20 +358,17 @@ test('density and thickness curves enable their own dynamics and persist on new 
   await category(page, 'Brush tip')
   await set(page, 'Density by velocity', 42)
   await expand('Thickness pressure curve')
+  await shape(curve(win, 'Thickness pressure curve'), 'Firm').click()
   await point(win, 'Thickness pressure curve', '50% pressure').press('Home')
   await expand('Density pressure curve')
-  await point(win, 'Density pressure curve', '75% pressure').press('End')
+  await shape(curve(win, 'Density pressure curve'), 'Firm').click()
+  await point(win, 'Density pressure curve', '50% pressure').press('End')
   await expand('Density tilt curve')
-  const tiltPlot = win.getByRole('group', { name: 'Density tilt curve', exact: true }).locator('.curve-plot')
-  await tiltPlot.scrollIntoViewIfNeeded()
-  const { x, y, width, height } = (await tiltPlot.boundingBox())!
-  await page.mouse.move(x + width / 2, y + height / 2)
-  await page.mouse.down()
-  await page.mouse.move(x + width / 2, y + height + 20)
-  await page.mouse.up()
-  const middle = point(win, 'Density tilt curve', '45° tilt')
-  await expect(middle).toHaveAttribute('aria-valuenow', '0')
-  await middle.press('Shift+ArrowUp')
+  const upright = point(win, 'Density tilt curve', 'upright tilt (0°)')
+  const horizontal = point(win, 'Density tilt curve', 'horizontal tilt (90°)')
+  await upright.scrollIntoViewIfNeeded()
+  expect((await center(upright)).x).toBeLessThan((await center(horizontal)).x)
+  await horizontal.press('Shift+ArrowUp')
   await expect(win.getByRole('slider', { name: 'Thickness by pressure', exact: true })).toHaveValue('100')
   await expect(win.getByRole('slider', { name: 'Density by tilt', exact: true })).toHaveValue('100')
 
@@ -258,12 +376,12 @@ test('density and thickness curves enable their own dynamics and persist on new 
   await line(page)
   expect((await snapshot(page)).operations[0]).toMatchObject({ brush: { detail: {
     densityPressure: 100,
-    densityPressureCurve: [0, 25, 50, 100, 100],
+    densityPressureCurve: [0, 0, 50, 100, 100, 100],
     densityTilt: 100,
-    densityTiltCurve: [100, 75, 10, 25, 0],
+    densityTiltCurve: [0, 100, 100, 10],
     densitySpeed: 42,
     thicknessPressure: 100,
-    thicknessPressureCurve: [0, 25, 0, 75, 100],
+    thicknessPressureCurve: [0, 0, 50, 0, 100, 100],
   } } })
 })
 

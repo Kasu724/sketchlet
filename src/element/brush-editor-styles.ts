@@ -77,17 +77,21 @@ export const editorStyles = `
 .curve-output { display:flex; flex-direction:column; justify-content:space-between; padding:5px 5px 5px 0; text-align:right }
 .curve .chart { position:relative; height:88px; touch-action:none; cursor:crosshair;
   border:1px solid #727681; border-radius:2px; background:#2a2c31 }
-.curve-plot { position:absolute; inset:11px; border-inline-end:1px solid #ffffff27; border-block-end:1px solid #ffffff27;
-  background-image:linear-gradient(to right,#ffffff27 1px,transparent 1px),linear-gradient(to bottom,#ffffff27 1px,transparent 1px);
+.curve-plot { position:absolute; inset:11px; --grid-line:#ffffff27; box-shadow:inset -1px -1px var(--grid-line);
+  background-image:linear-gradient(to right,var(--grid-line) 1px,transparent 1px),linear-gradient(to bottom,var(--grid-line) 1px,transparent 1px);
   background-size:25% 25% }
 .curve-plot svg { display:block; width:100%; height:100%; overflow:visible }
-.curve-plot polyline { fill:none; vector-effect:non-scaling-stroke }
-.curve-baseline { stroke:#9da4b1; stroke-dasharray:3 3 }
+.curve-plot :is(polyline,path) { fill:none; vector-effect:non-scaling-stroke; stroke-linejoin:round }
+.curve-guides { stroke:#a998e1; stroke-width:1px }
 .curve-line { stroke:#b0cfff; stroke-width:1.5 }
 .curve-point { position:absolute; width:22px; height:22px; transform:translate(-50%,-50%); border-radius:50%;
-  display:grid; place-items:center; cursor:ns-resize }
+  display:grid; place-items:center; cursor:move }
+.curve-point.endpoint { cursor:ns-resize }
+.chart.removing { cursor:not-allowed }
+.chart.removing .curve-plot { outline:1px dashed #f69a9a }
 .curve-point::after { content:''; width:8px; height:8px; border-radius:50%; background:#dae6fc; border:1px solid #354961 }
-.curve-point:focus, .curve-point:hover { outline:2px solid var(--blue); outline-offset:-3px }
+.curve-point:focus-visible { outline:2px solid var(--blue); outline-offset:-3px }
+.curve-plot .curve-point:is(:hover,:focus)::after { background:#f2a4c1; box-shadow:0 0 0 1px #392741 }
 .curve-axis { grid-column:2; display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:4px; padding:2px 3px }
 .curve-actions { grid-column:2; display:flex; flex-wrap:wrap; gap:4px }
 .curve-actions button { min-height:24px }

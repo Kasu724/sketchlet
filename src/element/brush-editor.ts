@@ -336,7 +336,7 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
       const item = current()
       const editor = responseCurve(item, curve, changed, () => updatePreview(item))
       const describe = () => helpText(curve.title,
-        'Drag a point or use the arrow keys to change its output. Hold Shift for 10% steps.')
+        'Click to add a point. Drag it to shape the curve or pull it outside to remove it. Arrow keys move a point, Insert adds one and Delete removes it.')
       editor.onmouseenter = describe
       editor.addEventListener('focusin', describe)
       body.append(editor)

@@ -1,28 +1,50 @@
 import { detailDefaults, type BrushPreset } from '../contract.js'
+import { curveSegments, curveValue, legacyCurveSamples, maxCurvePoints } from '../core/curves.js'
 import { setDetail, type ResponseCurve } from './brush-fields.js'
 
-const soft = [0, 50, 73, 90, 100]
-const firm = [0, 8, 26, 58, 100]
+const tenth = (n: number) => Math.round(n * 10) / 10
+const percent = (n: number) => Math.max(0, Math.min(100, tenth(n)))
+
+// The document reader still understands legacy five-sample strokes. New
+// brushes start with two endpoints, including old linear preset defaults.
+function controls(values: number[]) {
+  if (values.length !== legacyCurveSamples) return values
+  const line = values.every((y, i) => y === values[0] + (values[4] - values[0]) * i / 4)
+  return line ? [0, values[0], 100, values[4]] : values.flatMap((y, i) => [25 * i, y])
+}
+
+function move(points: number[], i: number, x: number, y: number) {
+  const next = points.slice()
+  if (i > 0 && i < points.length - 2) {
+    const left = points[i - 2], right = points[i + 2]
+    const gap = Math.min(0.1, (right - left) / 3)
+    const bounded = Math.max(left + gap, Math.min(right - gap, percent(x)))
+    if (bounded > left && bounded < right) next[i] = bounded
+  }
+  next[i + 1] = percent(y)
+  return next
+}
+
+function remove(points: number[], i: number) {
+  return [...points.slice(0, i), ...points.slice(i + 2)]
+}
 
 export function responseCurve(brush: BrushPreset, { key, title, strength }: ResponseCurve,
   update: () => void, commit: () => void, embedded = false): HTMLElement {
   const block = document.createElement(embedded ? 'div' : 'details')
-  if (block instanceof HTMLDetailsElement) {
-    block.className = 'curve'
-    block.open = key === 'pressureCurve'
-  }
+  if (block instanceof HTMLDetailsElement) block.className = 'curve'
   const tilt = key.endsWith('TiltCurve')
-  // The embedded tilt axis runs from horizontal to upright, in reverse storage order.
+  // Tilt samples start upright. Only the CSP-style popup displays them right to left.
   const reverse = embedded && tilt
-  const curveIndex = (index: number) => reverse ? 4 - index : index
-  const baseline = detailDefaults[key]
-  const values = () => brush.detail?.[key] ?? baseline
-  const vertex = (value: number, index: number) => `${curveIndex(index) * 25},${100 - value}`
-  const inputName = (index: number) => {
-    if (!tilt) return `${index * 25}% pressure`
-    if (index === 0) return 'upright tilt (0°)'
-    if (index === 4) return 'horizontal tilt (90°)'
-    return `${index * 22.5}° tilt`
+  const mirror = (x: number) => reverse ? 100 - x : x
+  const baseline = controls(detailDefaults[key])
+  let points = controls(brush.detail?.[key] ?? baseline)
+  const vertex = (x: number, y: number) => `${mirror(x)},${100 - y}`
+  const inputName = (x: number) => {
+    if (!tilt) return `${tenth(x)}% pressure`
+    if (x === 0) return 'upright tilt (0°)'
+    if (x === 100) return 'horizontal tilt (90°)'
+    return `${tenth(x * .9)}° tilt`
   }
   const heading = embedded
     ? `<div class="dynamics-graph-heading">${tilt ? 'Tilt settings' : 'Pen pressure settings'}</div>`
@@ -36,12 +58,9 @@ export function responseCurve(brush: BrushPreset, { key, title, strength }: Resp
       <div class="chart">
         <div class="curve-plot">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            ${embedded ? '' : `<polyline class="curve-baseline" points="${baseline.map(vertex).join(' ')}"/>`}
-            <polyline class="curve-line"/>
+            <polyline class="curve-guides"/>
+            <path class="curve-line"/>
           </svg>
-          ${baseline.map((_, i) => `<div class="curve-point" tabindex="0" role="slider"
-            aria-label="Output at ${inputName(curveIndex(i))}" aria-valuemin="0" aria-valuemax="100"
-            aria-orientation="vertical" style="left:${i * 25}%"></div>`).join('')}
         </div>
       </div>
       <div class="curve-axis" aria-hidden="true">${axis.map(label => `<span>${label}</span>`).join('')}</div>
@@ -53,66 +72,169 @@ export function responseCurve(brush: BrushPreset, { key, title, strength }: Resp
   const chart = block.querySelector<HTMLElement>('.chart')!
   const plot = chart.querySelector<HTMLElement>('.curve-plot')!
   const line = plot.querySelector('.curve-line')!
-  const points = [...plot.querySelectorAll<HTMLElement>('.curve-point')]
-  const render = () => {
-    const curve = values()
-    line.setAttribute('points', curve.map(vertex).join(' '))
-    points.forEach((point, i) => {
-      const value = curve[curveIndex(i)]
-      point.style.top = `${100 - value}%`
-      point.setAttribute('aria-valuenow', String(value))
-      point.setAttribute('aria-valuetext', value + '% output')
-    })
-  }
-  function apply(curve: number[]) {
-    if (!embedded) {
-      if (strength === 'pressure') brush.pressure = true
-      else {
-        const expandsWithTilt = strength === 'sizeTilt' && (brush.detail?.sizeTiltMax ?? 100) > 100
-        if (!brush.detail?.[strength] && !expandsWithTilt) setDetail(brush, strength, 100)
-      }
+  const guides = plot.querySelector('.curve-guides')!
+  const handles: HTMLElement[] = []
+  // Keep handles in visual tab order and preserve focus during a drag.
+  const offset = (index: number) => reverse ? points.length - 2 - index * 2 : index * 2
+  const focus = (i: number) => handles[reverse ? handles.length - 1 - i / 2 : i / 2]?.focus({ preventScroll: true })
+  function render() {
+    let path = 'M' + vertex(points[0], points[1])
+    for (const [x, y, endX, endY] of curveSegments(points)) {
+      path += ' Q' + vertex(x, y) + ' ' + vertex(endX, endY)
     }
-    setDetail(brush, key, [...curve])
+    line.setAttribute('d', path)
+    const count = points.length / 2
+    while (handles.length > count) handles.pop()!.remove()
+    const vertices = []
+    for (let j = 0; j < count; j++) {
+      const i = offset(j)
+      const x = points[i], y = points[i + 1]
+      vertices.push(vertex(x, y))
+      if (!handles[j]) {
+        const point = document.createElement('div')
+        point.className = 'curve-point'
+        point.tabIndex = 0
+        point.setAttribute('role', 'slider')
+        point.setAttribute('aria-valuemin', '0')
+        point.setAttribute('aria-valuemax', '100')
+        point.setAttribute('aria-orientation', 'vertical')
+        point.setAttribute('aria-description', 'Use arrows to move. Insert adds a point. Delete removes an interior point.')
+        point.onkeydown = event => onKey(event, offset(j))
+        handles.push(point)
+        plot.append(point)
+      }
+      const point = handles[j]
+      point.style.left = mirror(x) + '%'
+      point.style.top = 100 - y + '%'
+      point.classList.toggle('endpoint', j === 0 || j === count - 1)
+      point.setAttribute('aria-label', 'Output at ' + inputName(x))
+      point.setAttribute('aria-valuenow', String(y))
+      point.setAttribute('aria-valuetext', tenth(y) + '% output')
+    }
+    guides.setAttribute('points', vertices.join(' '))
+  }
+
+  function apply(next: number[]) {
+    points = next
+    if (!embedded && strength !== 'pressure' && !brush.detail?.[strength]) setDetail(brush, strength, 100)
+    setDetail(brush, key, points)
     render()
     update()
   }
-  function adjust(index: number, value: number) {
-    const next = [...values()]
-    next[index] = Math.max(0, Math.min(100, Math.round(value)))
-    apply(next)
+
+  function insert(x: number, y: number) {
+    if (points.length >= maxCurvePoints * 2) return
+    let i = 2
+    while (i < points.length - 2 && points[i] < x) i += 2
+    if (points[i - 2] >= points[i]) return
+    const next = points.slice()
+    next.splice(i, 0, x, y)
+    const result = move(next, i, x, y)
+    if (result[i] <= result[i - 2] || result[i] >= result[i + 2]) return
+    apply(result)
+    return i
   }
-  points.forEach((point, i) => {
-    const index = curveIndex(i)
-    point.onkeydown = event => {
-      const value = values()[index]
-      const step = event.shiftKey ? 10 : 1
-      const next = {
-        ArrowUp: value + step, ArrowDown: value - step, ArrowLeft: value - step, ArrowRight: value + step,
-        Home: 0, End: 100,
-      } as Record<string, number>
-      if (!Object.hasOwn(next, event.key) || event.altKey || event.ctrlKey || event.metaKey) return
-      event.preventDefault()
-      adjust(index, next[event.key])
-      commit()
+
+  function onKey(event: KeyboardEvent, i: number) {
+    if (drag || event.altKey || event.ctrlKey || event.metaKey) return
+    const step = event.shiftKey ? 10 : 1
+    const dx = reverse ? -step : step
+    const x = points[i], y = points[i + 1]
+    switch (event.key) {
+      case 'ArrowUp': apply(move(points, i, x, y + step)); break
+      case 'ArrowDown': apply(move(points, i, x, y - step)); break
+      case 'ArrowLeft': apply(move(points, i, x - dx, y)); break
+      case 'ArrowRight': apply(move(points, i, x + dx, y)); break
+      case 'Home': apply(move(points, i, x, 0)); break
+      case 'End': apply(move(points, i, x, 100)); break
+      case 'Insert': {
+        const neighbor = i === points.length - 2 ? i - 2 : i + 2
+        const middle = (x + points[neighbor]) / 2
+        const added = insert(middle, curveValue(points, middle / 100) * 100)
+        if (added !== undefined) focus(added)
+        break
+      }
+      case 'Backspace':
+      case 'Delete':
+        if (i > 0 && i < points.length - 2) {
+          apply(remove(points, i))
+          focus(i)
+        }
+        break
+      default: return
     }
-  })
-  let selected = 0
-  const plotValue = (event: PointerEvent, rect: DOMRect) => (rect.bottom - event.clientY) / rect.height * 100
+    event.preventDefault()
+    commit()
+  }
+
+  type Drag = {
+    id: number; i: number; start: number[]; x: number; y: number; added: boolean
+    original: number[]; previous: BrushPreset['detail']
+  }
+  let drag: Drag | undefined
   chart.onpointerdown = event => {
-    if (!event.isPrimary || event.button) return
+    if (drag || !event.isPrimary || event.button) return
     event.preventDefault()
     const rect = plot.getBoundingClientRect()
-    selected = Math.max(0, Math.min(4, Math.round(4 * (event.clientX - rect.left) / rect.width)))
+    const px = event.clientX - rect.left, py = rect.bottom - event.clientY
+    let nearest = event.pointerType === 'touch' ? 15 : 9
+    let selected: number | undefined
+    for (let i = 0; i < points.length; i += 2) {
+      const distance = Math.hypot(px - mirror(points[i]) * rect.width / 100, py - points[i + 1] * rect.height / 100)
+      if (distance < nearest) { selected = i; nearest = distance }
+    }
+    const original = points
+    const previous = brush.detail && { ...brush.detail }
+    const i = selected ?? insert(mirror(px * 100 / rect.width), py * 100 / rect.height)
+    if (i === undefined) return
+    drag = { id: event.pointerId, i, start: points, x: event.clientX, y: event.clientY, added: selected === undefined,
+      original, previous }
     chart.setPointerCapture(event.pointerId)
-    points[selected].focus({ preventScroll: true })
-    adjust(curveIndex(selected), plotValue(event, rect))
+    focus(i)
+  }
+
+  function track(event: PointerEvent, state: Drag) {
+    const { start, i, x, y } = state
+    const rect = plot.getBoundingClientRect()
+    const dx = event.clientX - x, dy = event.clientY - y
+    const outside = event.clientX < rect.left - 5 || event.clientX > rect.right + 5 ||
+      event.clientY < rect.top - 5 || event.clientY > rect.bottom + 5
+    const removing = outside && i > 0 && i < start.length - 2
+    chart.classList.toggle('removing', removing)
+    if (removing) {
+      if (points.length === start.length) apply(remove(start, i))
+      return
+    }
+    if (dx === 0 && dy === 0 && points === start) return
+    const next = move(start, i, start[i] + (reverse ? -dx : dx) * 100 / rect.width, start[i + 1] - dy * 100 / rect.height)
+    if (points.length === next.length && points[i] === next[i] && points[i + 1] === next[i + 1]) return
+    apply(next)
+    focus(i)
   }
   chart.onpointermove = event => {
-    if (!chart.hasPointerCapture(event.pointerId)) return
-    adjust(curveIndex(selected), plotValue(event, plot.getBoundingClientRect()))
+    if (drag?.id === event.pointerId) track(event, drag)
   }
-  chart.onlostpointercapture = commit
-  const presets = reverse ? [baseline, [...soft].reverse(), [...firm].reverse()] : [baseline, soft, firm]
+  function finish(event: PointerEvent) {
+    if (drag?.id !== event.pointerId) return
+    const state = drag
+    drag = undefined
+    if (event.type === 'pointerup') track(event, state)
+    const removed = chart.classList.contains('removing')
+    chart.classList.remove('removing')
+    if (event.type !== 'pointerup' || (removed && state.added)) {
+      // A cancelled gesture must also undo automatic channel activation.
+      if (state.previous) brush.detail = state.previous
+      else delete brush.detail
+      points = state.original
+      render()
+      update()
+    }
+    if (removed) focus(state.i)
+    if (points !== state.original) commit()
+  }
+  chart.onpointerup = chart.onpointercancel = chart.onlostpointercapture = finish
+  const bend = (y: number) => [0, baseline[1], 50, y, 100, baseline[3]]
+  const presets = [baseline, bend(75), bend(25)]
   block.querySelectorAll('button').forEach((button, i) => { button.onclick = () => { apply(presets[i]); commit() } })
   render()
   return block
