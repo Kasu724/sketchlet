@@ -37,7 +37,7 @@ test('plain HTML host, keyboard boundaries and custom label', async ({ page }) =
   expect(await count()).toBe(0)
 })
 
-test('playground locks, downloads a PNG and resets history', async ({ page }) => {
+test('playground locks and downloads a PNG', async ({ page }) => {
   await page.goto('/')
   const host = page.locator('sketchlet-canvas')
   await host.locator('canvas').click()
@@ -50,8 +50,61 @@ test('playground locks, downloads a PNG and resets history', async ({ page }) =>
   const image = await download
   expect(image.suggestedFilename()).toMatch(/\.png$/)
   expect(await image.failure()).toBeNull()
-  await page.locator('#reset').click()
-  expect(await page.evaluate(() => document.querySelector('sketchlet-canvas')!.getDocument().operations)).toEqual([])
+})
+
+test('playground reset requires confirmation and clears history', async ({ page }) => {
+  await page.goto('/')
+  const canvas = page.locator('sketchlet-canvas canvas')
+  const reset = page.locator('#reset')
+  const dialog = page.getByRole('dialog', { name: 'Reset canvas?' })
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+  const confirm = dialog.getByRole('button', { name: 'Reset canvas', exact: true })
+  const operations = () => page.evaluate(() => document.querySelector('sketchlet-canvas')!.getDocument().operations)
+  const undo = () => page.evaluate(() => document.querySelector('sketchlet-canvas')!.undo())
+  const redo = () => page.evaluate(() => document.querySelector('sketchlet-canvas')!.redo())
+
+  await canvas.click({ position: { x: 40, y: 40 } })
+  await canvas.click({ position: { x: 80, y: 80 } })
+  const fullDrawing = await operations()
+  expect(fullDrawing).toHaveLength(2)
+  expect(await undo()).toBe(true)
+  const partialDrawing = await operations()
+  expect(partialDrawing).toHaveLength(1)
+
+  for (const dismiss of [() => cancel.click(), () => page.keyboard.press('Escape')]) {
+    await reset.click()
+    await expect(dialog).toBeVisible()
+    await expect(cancel).toBeFocused()
+    expect(await operations()).toEqual(partialDrawing)
+    await dismiss()
+    await expect(dialog).toBeHidden()
+    await expect(reset).toBeFocused()
+    expect(await operations()).toEqual(partialDrawing)
+    expect(await undo()).toBe(true)
+    expect(await operations()).toEqual([])
+    expect(await redo()).toBe(true)
+    expect(await redo()).toBe(true)
+    expect(await operations()).toEqual(fullDrawing)
+    expect(await undo()).toBe(true)
+  }
+
+  await reset.click()
+  await confirm.click()
+  await expect(dialog).toBeHidden()
+  await expect(reset).toBeFocused()
+  expect(await operations()).toEqual([])
+  expect(await undo()).toBe(false)
+  expect(await redo()).toBe(false)
+
+  await canvas.click({ position: { x: 120, y: 120 } })
+  const newDrawing = await operations()
+  expect(newDrawing).toHaveLength(1)
+  await reset.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(reset).toBeFocused()
+  expect(await operations()).toEqual(newDrawing)
 })
 
 test('host page reflows at narrow and tablet widths', async ({ page }) => {

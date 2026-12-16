@@ -58,6 +58,24 @@ button:focus-visible { outline: 2px solid #aecdfa; outline-offset: 3px; }
 }
 .download-button:hover { background: #cce2ff; }
 
+#reset-dialog {
+  width: min(360px, calc(100% - 28px));
+  max-width: none;
+  padding: 20px;
+  border: 1px solid #52555e;
+  border-radius: 8px;
+  background: #2e3035;
+  color: #f4f5f7;
+  box-shadow: 0 12px 40px #0006;
+}
+#reset-dialog::backdrop { background: #0c0d1080; }
+#reset-dialog h2 { margin: 0; font-size: 17px; font-weight: 640; }
+#reset-dialog p { margin: 8px 0 20px; font-size: 13px; line-height: 1.5; color: #d2d4db; }
+#reset-dialog form { display: flex; justify-content: flex-end; gap: 10px; }
+#reset-dialog button { padding: 0 14px; font-size: 13px; font-weight: 550; }
+#reset-dialog #confirm-reset { color: #351412; background: #ffa39b; }
+#reset-dialog #confirm-reset:hover { background: #ffbbb5; }
+
 main { min-width: 0; }
 sketchlet-canvas { display: block; height: 100%; --sketchlet-surface: #fff; }
 #action-status { position: absolute; inset: 0 auto auto 0; margin: 0; clip-path: inset(50%); }

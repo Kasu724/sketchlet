@@ -6,6 +6,8 @@ registerSketchlet()
 const pad = document.querySelector<SketchletCanvas>('sketchlet-canvas')!
 const lockButton = document.querySelector<HTMLButtonElement>('#lock-toggle')!
 const resetButton = document.querySelector<HTMLButtonElement>('#reset')!
+const resetDialog = document.querySelector<HTMLDialogElement>('#reset-dialog')!
+const confirmReset = document.querySelector<HTMLButtonElement>('#confirm-reset')!
 const downloadButton = document.querySelector<HTMLButtonElement>('#download')!
 const actionStatus = document.querySelector<HTMLElement>('#action-status')!
 
@@ -22,6 +24,13 @@ lockButton.addEventListener('click', () => {
 })
 
 resetButton.addEventListener('click', () => {
+  // Restore focus to the header on close, even in browsers that don't focus clicked buttons.
+  resetButton.focus({ preventScroll: true })
+  resetDialog.showModal()
+})
+
+resetDialog.addEventListener('submit', event => {
+  if (event.submitter !== confirmReset) return
   const emptyDocument: SketchDocument = {
     version: 1,
     width: 1200,

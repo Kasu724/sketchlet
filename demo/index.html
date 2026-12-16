@@ -19,7 +19,7 @@
       </h1>
       <div class="host-actions" role="group" aria-label="Host controls">
         <button disabled id="lock-toggle" type="button" aria-pressed="false">Lock canvas</button>
-        <button disabled id="reset" type="button">Reset</button>
+        <button disabled id="reset" type="button" aria-haspopup="dialog" aria-controls="reset-dialog">Reset</button>
         <button disabled class="download-button" id="download" type="button">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.75v9m0 0 3.25-3.25M10 11.75 6.75 8.5M3.5 13.25v2A1.25 1.25 0 0 0 4.75 16.5h10.5a1.25 1.25 0 0 0 1.25-1.25v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
           Download PNG
@@ -30,6 +30,14 @@
       <sketchlet-canvas label="Drawing canvas"></sketchlet-canvas>
       <p id="action-status" role="status"></p>
     </main>
+    <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
+      <h2 id="reset-title">Reset canvas?</h2>
+      <p id="reset-description">This will clear all layers and drawing history. You can’t undo this action.</p>
+      <form method="dialog">
+        <button type="submit" autofocus>Cancel</button>
+        <button type="submit" id="confirm-reset">Reset canvas</button>
+      </form>
+    </dialog>
     <script type="module" src="/main.ts"></script>
   </body>
 </html>
