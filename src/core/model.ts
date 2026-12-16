@@ -182,7 +182,8 @@ export function supportsPressure(brush: Brush): boolean {
   const settings = brush.brush
   if (!settings) return brush.tool === 'pen'
   const { detail } = settings
-  return settings.pressure || !!(detail?.opacityPressure || detail?.densityPressure || detail?.thicknessPressure)
+  return settings.pressure || !!(detail?.opacityPressure || detail?.densityPressure || detail?.thicknessPressure ||
+    (detail?.textureEach && detail.texture && detail.texture !== 'none' && detail.texturePressure))
 }
 
 export function hasAdvancedStroke({ brush, motion }: PackedStroke): boolean {

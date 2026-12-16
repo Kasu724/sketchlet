@@ -214,6 +214,7 @@ export class Renderer {
   #clipped = false
   #studio?: StudioStroke
   #advanced?: AdvancedStroke
+  #pendingDirection?: PackedStroke
   #stamp?: CanvasRenderingContext2D
   #stampKey?: StampKey
   #layer?: CanvasRenderingContext2D
@@ -287,7 +288,10 @@ export class Renderer {
     if (brush && detail && context.canvas.width && context.canvas.height) {
       context.globalAlpha = 1
       this.#advanced = new AdvancedStroke(context, projection(context.canvas), brush, detail, stroke, live)
-      this.#advanced.paint(stroke, 0)
+      // Wait for the first real segment before placing a directional tip.
+      // Stationary pen samples are replayed with that same heading.
+      if (detail.angleMode === 'direction' || detail.ribbon) this.#pendingDirection = stroke
+      else this.#advanced.paint(stroke, 0)
       return
     }
     // A solid round brush has a continuous outline even when the browser
@@ -377,6 +381,11 @@ export class Renderer {
   }
 
   finish(): void {
+    if (this.#pendingDirection) {
+      const stroke = this.#pendingDirection
+      this.#startDirection(stroke, stroke.used, 0)
+      this.#composite(stroke)
+    }
     this.#clip()
     this.#advanced?.release()
     this.#advanced = undefined
@@ -386,7 +395,20 @@ export class Renderer {
     if (this.#baseline) resizeCanvas(this.#baseline.canvas, 0, 0)
   }
 
+  #startDirection(stroke: PackedStroke, end: number, heading: number): void {
+    this.#pendingDirection = undefined
+    this.#advanced!.paint(stroke, 0, heading)
+    for (let i = 3; i < end; i += 3) this.#advanced!.paint(stroke, i)
+  }
+
   #paint(stroke: PackedStroke, offset: number): void {
+    if (this.#pendingDirection) {
+      const { samples } = stroke
+      const dx = (samples[offset] - samples[0]) * surface.width
+      const dy = (samples[offset + 1] - samples[1]) * surface.height
+      if (!dx && !dy) return
+      this.#startDirection(stroke, offset, Math.atan2(dy, dx))
+    }
     if (this.#advanced) this.#advanced.paint(stroke, offset)
     else if (this.#studio) this.#studio.paint(stroke, offset)
     else paintSample(this.context, stroke, offset)
@@ -439,6 +461,7 @@ export class Renderer {
     }
     this.#start(stroke, live)
     for (let offset = 3; offset < stroke.used; offset += 3) this.#paint(stroke, offset)
+    if (!live && this.#pendingDirection) this.#startDirection(stroke, stroke.used, 0)
     this.#composite(stroke)
   }
 

@@ -21,6 +21,7 @@ export const detailDefaults = {
   pressureCurve: [0, 25, 50, 75, 100] as number[],
   opacityPressureCurve: [0, 25, 50, 75, 100] as number[],
   densityPressureCurve: [0, 25, 50, 75, 100] as number[],
+  texturePressure: 0, texturePressureCurve: [0, 25, 50, 75, 100] as number[],
   thicknessPressure: 0, thicknessPressureCurve: [0, 25, 50, 75, 100] as number[],
   sizeTiltMax: 100, opacityTiltMax: 100,
   /** A mouse or touch stroke has no tilt reading, even when its preset uses tilt. */
@@ -31,7 +32,7 @@ export const detailDefaults = {
   densityTiltCurve: [100, 75, 50, 25, 0] as number[],
   opacityPressure: 0, opacityRandom: 0, opacityTilt: 0, opacitySpeed: 0,
   densityPressure: 0, densityTilt: 0, densitySpeed: 0, densityRandom: 0, densityGap: false,
-  blend: 'source-over' as 'source-over' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity' | 'lighter' | 'destination-out' | 'destination-over',
+  blend: 'source-over' as 'source-over' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity' | 'lighter' | 'destination-out' | 'destination-over' | 'compare-density',
   mixing: 'off' as 'off' | 'blend' | 'running' | 'blur', paint: 65, paintDensity: 100, stretch: 20,
   hue: 0, saturation: 0, brightness: 0, perStroke: false,
   aa: 'medium' as 'none' | 'weak' | 'medium' | 'strong',

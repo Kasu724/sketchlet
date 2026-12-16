@@ -62,7 +62,8 @@ export function grain(owner: Document, detail: Detail, material?: BrushTip, dual
         case 'overlay': value = value < 0.5 ? 2 * value ** 2 : 1 - 2 * (1 - value) ** 2; break
         case 'subtract': value = Math.max(0, value * 1.5 - 0.5); break
       }
-      image.data[index * 4 + 3] = (1 - density * (1 - value)) * 255
+      // Store the amount removed, so a dab can scale it with pressure.
+      image.data[index * 4 + 3] = density * (1 - value) * 255
     }
   }
   context.putImageData(image, 0, 0)
@@ -71,6 +72,7 @@ export function grain(owner: Document, detail: Detail, material?: BrushTip, dual
 
 export function texture(
   target: CanvasRenderingContext2D, grain: Grain, scale: number, x: number, y: number, width: number, height: number,
+  mask = false,
 ): void {
   const pattern = target.createPattern(grain.canvas, 'repeat')
   if (!pattern) return
@@ -78,7 +80,7 @@ export function texture(
   const sin = Math.sin(grain.angle) * scale * grain.scale
   pattern.setTransform({ a: cos, b: sin, c: -sin, d: cos, e: x, f: y })
   target.save()
-  target.globalCompositeOperation = 'destination-in'
+  target.globalCompositeOperation = mask ? 'source-over' : 'destination-out'
   target.fillStyle = pattern
   target.fillRect(0, 0, width, height)
   target.restore()
@@ -91,6 +93,8 @@ export interface StampOptions {
   aa: Detail['aa']
   tip?: BrushTip
   grain?: Grain
+  dynamicGrain?: boolean
+  coverage?: boolean
   diameter: number
 }
 
@@ -101,11 +105,15 @@ export class Stamp {
   readonly #mask?: HTMLCanvasElement
   readonly #tint?: CanvasRenderingContext2D
   readonly #smooth: boolean
+  readonly #grainMask?: HTMLCanvasElement
+  readonly #coverage: boolean
+  #strength = 1
   #color?: string
 
-  constructor(owner: Document, { shape, hardness, roundness, aa, tip, grain, diameter }: StampOptions) {
+  constructor(owner: Document, { shape, hardness, roundness, aa, tip, grain, diameter, dynamicGrain, coverage }: StampOptions) {
     const longestSide = tip ? Math.max(tip.width, tip.height) : 1
     this.#smooth = aa !== 'none'
+    this.#coverage = !!coverage
     this.width = tip ? tip.width / longestSide : 1
     this.height = (tip ? tip.height / longestSide : 1) * roundness / 100
     // Solid geometric tips can be painted directly. Tinting a bitmap on each
@@ -134,16 +142,30 @@ export class Stamp {
       }
     }
     mask.putImageData(image, 0, 0)
-    if (grain) texture(mask, grain, Math.max(width, height) / Math.max(1, diameter), 0, 0, width, height)
+    if (grain) {
+      const scale = Math.max(width, height) / Math.max(1, diameter)
+      if (dynamicGrain) {
+        // Resample the tile once, even when each stamp has a unique pressure.
+        const pattern = scratch(owner, width, height)
+        texture(pattern, grain, scale, 0, 0, width, height, true)
+        this.#grainMask = pattern.canvas
+      } else texture(mask, grain, scale, 0, 0, width, height)
+    }
     this.#mask = mask.canvas
-    this.#tint = scratch(owner, width, height)
+    this.#tint = scratch(owner, width, height, this.#coverage)
   }
 
   draw(
     context: CanvasRenderingContext2D, color: string, alpha: number, x: number, y: number,
-    width: number, height: number, angle: number, flipX = false, flipY = false,
+    width: number, height: number, angle: number, flipX = false, flipY = false, strength = 1,
   ): void {
     if (alpha <= 0 || width <= 0 || height <= 0) return
+    if (this.#coverage) {
+      // On the Lighten layer, red stores coverage. Draw opaque masks so
+      // repeated translucent marks keep the maximum instead of piling up.
+      color = `rgb(${Math.round(clamp(alpha) * 255)},0,0)`
+      alpha = 1
+    }
     if (this.#vector) {
       context.save()
       context.globalAlpha = clamp(alpha)
@@ -167,7 +189,7 @@ export class Stamp {
       return
     }
     if (!this.#tint || !this.#mask) return
-    if (color !== this.#color) {
+    if (color !== this.#color || strength !== this.#strength) {
       const tint = this.#tint
       tint.clearRect(0, 0, tint.canvas.width, tint.canvas.height)
       tint.globalCompositeOperation = 'source-over'
@@ -175,6 +197,18 @@ export class Stamp {
       tint.globalCompositeOperation = 'source-in'
       tint.fillStyle = color
       tint.fillRect(0, 0, tint.canvas.width, tint.canvas.height)
+      if (this.#grainMask) {
+        tint.globalCompositeOperation = 'destination-out'
+        tint.globalAlpha = strength
+        tint.drawImage(this.#grainMask, 0, 0)
+        tint.globalAlpha = 1
+      }
+      if (this.#coverage) {
+        tint.globalCompositeOperation = 'destination-over'
+        tint.fillStyle = '#000'
+        tint.fillRect(0, 0, tint.canvas.width, tint.canvas.height)
+      }
+      this.#strength = strength
       this.#color = color
     }
     context.save()
@@ -189,6 +223,7 @@ export class Stamp {
 
   release(): void {
     if (this.#mask) this.#mask.width = 0
+    if (this.#grainMask) this.#grainMask.width = 0
     if (this.#tint) this.#tint.canvas.width = 0
   }
 }

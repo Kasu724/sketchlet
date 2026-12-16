@@ -199,7 +199,8 @@ export class AdvancedStroke {
   readonly #taperStart: number
   readonly #taperEnd: number
   readonly #total: number
-  readonly #mode: GlobalCompositeOperation
+  readonly #mode: GlobalCompositeOperation | 'compare-density'
+  readonly #coverage: boolean
   readonly #usesOpacityTilt: boolean
   readonly #compositeOpacity: number
   readonly #opacityScale: number
@@ -241,16 +242,21 @@ export class AdvancedStroke {
     const pattern = grain(owner, detail, settings.textureTip)
     if (detail.textureEach) this.#dabGrain = pattern
     else this.#grain = pattern
+    // For one pigment, Darken is a maximum-coverage mask. Keep the
+    // regular color blend for changing pigments and watercolor edges.
+    this.#coverage = detail.darkenTips && (!this.#varyColor || detail.perStroke) && detail.mixing === 'off' && !detail.edge
     this.#tips = detail.shape === 'material' ?
       [settings.tip, ...(settings.extraTips ?? [])].filter((tip) => tip !== undefined) : []
     if (!this.#tips.length) this.#tips = [undefined]
     this.#stampOptions = {
       shape: detail.shape, aa: detail.aa, hardness: settings.hardness, roundness: settings.roundness,
       diameter: size * detail.sizeTiltMax / 100 * (detail.spray ? detail.particleSize / 100 : 1), grain: this.#dabGrain,
+      dynamicGrain: !!(stroke.pressureSensitive && detail.texturePressure && this.#dabGrain),
+      coverage: this.#coverage,
     }
 
-    const newLayer = () => {
-      const layer = scratch(owner, width, height)
+    const newLayer = (read = false) => {
+      const layer = scratch(owner, width, height, read)
       layer.setTransform(view.scale, 0, 0, view.scale, view.x, view.y)
       if (width * surface.height !== height * surface.width) {
         layer.beginPath()
@@ -278,7 +284,8 @@ export class AdvancedStroke {
       if (detail.antiOverflow) this.#boundary = maskBoundary(owner, pixels, first, detail)
       if (detail.mixing !== 'off' && stroke.tool !== 'eraser') this.#underlay = pixels
     }
-    if (this.#grain || this.#edgeLayer || this.#dualLayer || this.#boundary) this.#buffer = scratch(owner)
+    if (this.#grain || this.#edgeLayer || this.#dualLayer || this.#boundary ||
+        this.#coverage || this.#mode === 'compare-density') this.#buffer = scratch(owner)
     this.#usesOpacityTilt = !!(detail.opacityTilt || detail.opacityTiltMax > 100)
     // Give the isolated layer headroom for tilt to amplify the base stroke opacity.
     const opacity = settings.opacity / 100
@@ -288,15 +295,15 @@ export class AdvancedStroke {
       detail.opacitySpeed || detail.opacityRandom || detail.taperOpacity
     if (this.#buffer || varyingOpacity || detail.darkenTips || settings.opacity < 100 ||
       (this.#mode !== 'source-over' && this.#mode !== 'destination-out')) {
-      this.#layer = newLayer()
+      this.#layer = newLayer(this.#coverage || this.#mode === 'compare-density')
       if (live) {
-        this.#baseline = scratch(owner, width, height)
+        this.#baseline = scratch(owner, width, height, this.#mode === 'compare-density')
         this.#baseline.drawImage(output.canvas, 0, 0)
       }
     }
     this.#target = this.#layer ?? output
-    if (detail.darkenTips) this.#target.globalCompositeOperation = 'darken'
-    else if (!this.#layer) this.#target.globalCompositeOperation = this.#mode
+    if (detail.darkenTips) this.#target.globalCompositeOperation = this.#coverage ? 'lighten' : 'darken'
+    else if (!this.#layer && this.#mode !== 'compare-density') this.#target.globalCompositeOperation = this.#mode
   }
 
   get hasComposite(): boolean {
@@ -422,7 +429,14 @@ export class AdvancedStroke {
       flow *= response(detail.densityPressure, detail.densityPressureCurve, point.pressure)
       opacity *= response(detail.opacityPressure, detail.opacityPressureCurve, point.pressure)
     }
-    if (detail.densityGap) flow *= Math.min(1, Math.sqrt(this.#primary.spacing / diameter) * 1.5)
+    // Gap compensation applies to accumulating dabs only. The interval
+    // contracts with the brush as pressure, speed and taper change.
+    if (detail.densityGap && !this.#coverage) {
+      const gap = Math.max(0.35, this.#primary.spacing * sizeScale)
+      flow *= Math.min(1, Math.sqrt(gap / diameter) * 1.5)
+    }
+    const textureStrength = this.#stampOptions.dynamicGrain
+      ? response(detail.texturePressure, detail.texturePressureCurve, point.pressure) : 1
     if (detail.taperOpacity) opacity *= progress
     opacity = clamp(opacity * this.#opacityScale)
     const pigment = this.#varyColor && !detail.perStroke ? jitter(this.#color, detail, this.#colorRandom) : this.#color
@@ -461,15 +475,15 @@ export class AdvancedStroke {
         x, y, width + 2 * detail.edge, height + 2 * detail.edge, rotation, detail.flipX, detail.flipY)
       // Replace only the fraction covered by this dab. With f = flow * mask
       // the isolated stroke approaches oldAlpha * (1 - f) + opacity * f.
-      if (this.#layer && opacity < 1) {
+      if (this.#layer && opacity < 1 && !this.#coverage) {
         const mode = this.#layer.globalCompositeOperation
         this.#layer.globalCompositeOperation = 'destination-out'
-        brush.draw(this.#layer, color, flow, x, y, width, height, rotation, detail.flipX, detail.flipY)
+        brush.draw(this.#layer, color, flow, x, y, width, height, rotation, detail.flipX, detail.flipY, textureStrength)
         this.#layer.globalCompositeOperation = 'lighter'
-        brush.draw(this.#layer, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY)
+        brush.draw(this.#layer, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY, textureStrength)
         this.#layer.globalCompositeOperation = mode
       } else {
-        brush.draw(this.#target, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY)
+        brush.draw(this.#target, color, alpha, x, y, width, height, rotation, detail.flipX, detail.flipY, textureStrength)
       }
       if (this.#layer) this.#mark(x, y, Math.hypot(width, height) / 2 + detail.edge * 1.5)
     }
@@ -512,11 +526,12 @@ export class AdvancedStroke {
     }
   }
 
-  paint(stroke: PackedStroke, offset: number): void {
+  paint(stroke: PackedStroke, offset: number, initialHeading = 0): void {
     const point = this.#point(stroke, offset)
     const secondary = this.#secondary
     if (offset === 0) {
-      this.#primaryDab(stroke, point, 0, 0)
+      this.#heading = initialHeading
+      this.#primaryDab(stroke, point, initialHeading, 0)
       this.#primary.count++
       this.#primary.next = this.#spacing(stroke, this.#primary, point, 0)
       if (secondary) {
@@ -537,7 +552,8 @@ export class AdvancedStroke {
         (point.azimuth !== previous.azimuth && detail.angleMode === 'pen')
       const tipGrew = this.#sizeScale(stroke, this.#primary, point, 1) > this.#sizeScale(stroke, this.#primary, previous, 1) ||
         (hasPressure && this.#thickness(stroke, point) > this.#thickness(stroke, previous))
-      if (this.#primary.count < 16_384 && (detail.continuous || inkChanged || tipGrew)) {
+      if (this.#primary.count < 16_384 && (detail.continuous || inkChanged || tipGrew ||
+          (hasPressure && this.#stampOptions.dynamicGrain))) {
         this.#primaryDab(stroke, point, this.#heading, this.#distance)
         this.#primary.count++
         if (secondary && this.detail.continuous) {
@@ -582,7 +598,34 @@ export class AdvancedStroke {
         buffer.drawImage(layer.canvas, ...crop, ...part)
         buffer.globalCompositeOperation = 'source-over'
       }
-      buffer.drawImage(layer.canvas, ...crop, ...part)
+      // Read only the changed rectangle once per composite, never per dab.
+      const compare = this.#mode === 'compare-density'
+      const effects = this.#dualLayer || this.#grain || this.#boundary
+      const direct = compare && !effects && !this.#edgeLayer
+      const resolve = (image: ImageData, coverage: boolean, compareAlpha: boolean) => {
+        const { data } = image
+        const previous = compareAlpha ? (this.#baseline ?? output).getImageData(...crop).data : undefined
+        const [red, green, blue] = this.#color
+        for (let i = 0; i < data.length; i += 4) {
+          if (coverage) {
+            data[i + 3] = data[i] * data[i + 3] / 255
+            data[i] = red
+            data[i + 1] = green
+            data[i + 2] = blue
+          }
+          if (!previous) continue
+          data[i + 3] *= this.#compositeOpacity
+          if (data[i + 3] <= previous[i + 3]) {
+            data[i] = previous[i]
+            data[i + 1] = previous[i + 1]
+            data[i + 2] = previous[i + 2]
+            data[i + 3] = previous[i + 3]
+          }
+        }
+        buffer.putImageData(image, 0, 0)
+      }
+      if (this.#coverage || direct) resolve(layer.getImageData(...crop), this.#coverage, direct)
+      else buffer.drawImage(layer.canvas, ...crop, ...part)
       if (this.#dualLayer) {
         const modes = { multiply: 'destination-in', subtract: 'destination-out', add: 'source-over', darken: 'source-atop' } as const
         buffer.globalCompositeOperation = modes[this.detail.dualMode]
@@ -596,9 +639,19 @@ export class AdvancedStroke {
         buffer.drawImage(this.#boundary, x - left, y - top, surface.width * scale, surface.height * scale)
         buffer.globalCompositeOperation = 'source-over'
       }
+      if (compare && !direct) resolve(buffer.getImageData(...part), false, true)
     }
     output.save()
     output.resetTransform()
+    if (this.#mode === 'compare-density') {
+      // putImageData would bypass the active selection clip.
+      output.globalCompositeOperation = 'source-over'
+      output.globalAlpha = 1
+      output.clearRect(...crop)
+      output.drawImage(buffer!.canvas, ...part, ...crop)
+      output.restore()
+      return
+    }
     if (this.#baseline) {
       output.globalCompositeOperation = 'source-over'
       output.globalAlpha = 1

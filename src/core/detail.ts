@@ -8,7 +8,7 @@ type KeysOfType<T> = { [K in DetailKey]: typeof detailDefaults[K] extends T ? K 
 const choices: { [K in KeysOfType<string>]: readonly typeof detailDefaults[K][] } = {
   blend: ['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
     'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity',
-    'lighter', 'destination-out', 'destination-over'],
+    'lighter', 'destination-out', 'destination-over', 'compare-density'],
   mixing: ['off', 'blend', 'running', 'blur'],
   aa: ['none', 'weak', 'medium', 'strong'],
   shape: ['round', 'square', 'diamond', 'material'],
