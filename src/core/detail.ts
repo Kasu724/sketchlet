@@ -1,5 +1,6 @@
 import { detailDefaults, surface } from '../contract.js'
 import type { BrushDetail, BrushMotion } from '../contract.js'
+import { legacyCurveSamples, maxCurvePoints } from './curves.js'
 
 type DetailKey = keyof BrushDetail
 type KeysOfType<T> = { [K in DetailKey]: typeof detailDefaults[K] extends T ? K : never }[DetailKey]
@@ -32,20 +33,37 @@ export function inRange(value: unknown, min: number, max: number): value is numb
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 }
 
-function validOverride(key: DetailKey, value: unknown): boolean {
+function readCurve(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) return
+  const length = value.length
+  const legacy = length === legacyCurveSamples
+  if (!legacy && (length < 4 || length > maxCurvePoints * 2 || length % 2 !== 0)) return
+  const points: number[] = []
+  let lastX = -1
+  for (let index = 0; index < length; index++) {
+    const point: unknown = value[index]
+    if (!inRange(point, 0, 100)) return
+    if (!legacy && index % 2 === 0) {
+      if (point <= lastX) return
+      lastX = point
+    }
+    points.push(point)
+  }
+  if (legacy || (points[0] === 0 && lastX === 100)) return points
+}
+
+function readOverride(key: DetailKey, value: unknown): unknown {
   const expected = detailDefaults[key]
   if (typeof expected === 'number') {
     const [min, max] = ranges[key as KeysOfType<number>] ?? [0, 100]
-    return inRange(value, min, max) && (key !== 'particles' || Number.isInteger(value))
+    return inRange(value, min, max) && (key !== 'particles' || Number.isInteger(value)) ? value : undefined
   }
-  if (typeof expected === 'boolean') return typeof value === 'boolean'
+  if (typeof expected === 'boolean') return typeof value === 'boolean' ? value : undefined
   if (typeof expected === 'string') {
     const options: readonly string[] = choices[key as KeysOfType<string>]
-    return typeof value === 'string' && options.includes(value)
+    return typeof value === 'string' && options.includes(value) ? value : undefined
   }
-  if (!Array.isArray(value) || value.length !== expected.length) return false
-  for (const point of value) if (!inRange(point, 0, 100)) return false
-  return true
+  return readCurve(value)
 }
 
 export function readDetail(value: unknown): BrushDetail | undefined {
@@ -56,9 +74,9 @@ export function readDetail(value: unknown): BrushDetail | undefined {
   const entries: [string, unknown][] = []
   for (const key of Reflect.ownKeys(overrides)) {
     if (typeof key !== 'string' || !Object.hasOwn(detailDefaults, key)) return
-    const setting = overrides[key]
-    if (!validOverride(key as DetailKey, setting)) return
-    entries.push([key, Array.isArray(setting) ? [...setting] : setting])
+    const setting = readOverride(key as DetailKey, overrides[key])
+    if (setting === undefined) return
+    entries.push([key, setting])
   }
   return Object.fromEntries(entries)
 }

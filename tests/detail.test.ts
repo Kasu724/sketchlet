@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { surface, type BrushDetail, type BrushTip, type Sample, type Stroke } from '../src/contract.js'
+import { maxCurvePoints } from '../src/core/curves.js'
 import { Drawing } from '../src/core/drawing.js'
 import { Input } from '../src/core/input.js'
 import { readDocument } from '../src/core/model.js'
@@ -69,6 +70,24 @@ test.each([
 ])('rejects an invalid sparse brush setting %j', (detail) => {
   const entry = { ...stroke(), brush: { ...solid, detail } }
   expect(() => readDocument({ version: 5, ...surface, operations: [entry] })).toThrow('Invalid Sketchlet stroke')
+})
+
+test.each([
+  { points: [0, 20, 100] }, { points: [0, 10, 20, 80, 70, 40, 100] },
+  { points: [1, 10, 100, 80] }, { points: [0, 20, 99, 80] }, { points: [0, -1, 100, 80] },
+  { points: [0, 10, 50, -Infinity, 100, 80] }, { points: [0, 10, NaN, 90, 100, 80] },
+  { points: [0, 10, 50, 101, 100, 80] }, { points: [0, 10, 0, 90, 100, 80] },
+  { points: [0, 10, 70, 90, 60, 80, 100, 50] }, { points: [0, 10, 100, 90, 100, 80] },
+  { points: [0, 10, ...Array(2), 100, 80] },
+  { points: Array.from({ length: maxCurvePoints + 1 }, (_, i) => [100 * i / maxCurvePoints, 50]).flat() },
+])('rejects invalid smooth points on both load and stroke start: $points', ({ points }) => {
+  const drawing = new Drawing(canvas())
+  const brush = { ...solid, detail: { pressureCurve: points } }
+  const saved = drawing.getDocument()
+  expect(() => drawing.loadDocument({ version: 5, ...surface, operations: [stroke(brush)] }))
+    .toThrow('Invalid Sketchlet stroke')
+  expect(drawing.begin({ ...pen, brush }, center)).toBe(false)
+  expect(drawing.getDocument()).toEqual(saved)
 })
 
 test('versions advanced strokes without changing the earlier document formats', () => {
@@ -160,6 +179,42 @@ test('retains shared pressure curves on older v5 strokes and independent linear 
   expect(firstStroke(drawing).brush?.detail).toMatchObject({
     pressureCurve: curve, opacityPressureCurve: linear, densityPressureCurve: linear,
   })
+})
+
+test('round trips independent smooth curves, including two endpoints and the maximum point count', () => {
+  const detail = {
+    minSize: 20, pressureCurve: [0, 10, 18.75, 82, 100, 75],
+    sizeTilt: 50, sizeTiltCurve: [0, 90, 100, 30],
+    opacityPressure: 90, opacityPressureCurve: [0, 5, 75.5, 90, 100, 100],
+    opacityTilt: 60, opacityTiltCurve: [0, 10, 23, 20, 53.25, 45, 100, 80],
+    densityPressure: 70, densityPressureCurve: [0, 50, 44, 100, 100, 90],
+    densityTilt: 80, densityTiltCurve: [0, 10, 23, 40, 53.25, 50, 100, 70],
+    thicknessPressure: 40,
+    thicknessPressureCurve: Array.from({ length: maxCurvePoints }, (_, i) => [100 * i / (maxCurvePoints - 1), i % 100]).flat(),
+  }
+  const expected = structuredClone(detail)
+  const drawing = new Drawing(canvas())
+  const brush = { ...solid, pressure: true, detail, seed: 9 }
+  expect(drawing.begin({ ...pen, brush }, center, { tilt: 0.2, speed: 0.1, azimuth: 0 })).toBe(true)
+  detail.pressureCurve[2] = 85
+  detail.sizeTiltCurve[3] = 80
+  drawing.finish()
+  const saved = drawing.getDocument()
+  expect(firstStroke(drawing).brush?.detail).toEqual(expected)
+  drawing.loadDocument(JSON.parse(JSON.stringify(saved)))
+  expect(drawing.getDocument()).toEqual(saved)
+  const snapshot = saved.operations[0] as Stroke
+  snapshot.brush!.detail!.densityTiltCurve![3] = 1
+  snapshot.brush!.detail!.thicknessPressureCurve![3] = 1
+  expect(firstStroke(drawing).brush?.detail).toEqual(expected)
+})
+
+test('leaves omitted ink curves independent when loading a smooth size curve', () => {
+  const drawing = new Drawing(canvas())
+  const brush = { ...solid, detail: { pressureCurve: [0, 70, 40, 10, 100, 100], opacityPressure: 80, densityPressure: 50 } }
+  const saved = { version: 5, ...surface, operations: [stroke(brush)] }
+  drawing.loadDocument(saved)
+  expect(drawing.getDocument()).toEqual(saved)
 })
 
 test('rolls back tip budget reservations across failed starts and frees all masks on undo', () => {

@@ -1,5 +1,6 @@
 import { detailDefaults, surface } from '../contract.js'
 import type { BrushSettings, BrushTip } from '../contract.js'
+import { curveValue } from './curves.js'
 import type { PackedStroke } from './model.js'
 import { region } from './regions.js'
 import { allocate, clamp, grain, scratch, Stamp, texture } from './stamp.js'
@@ -90,12 +91,6 @@ function lerp(start: number, end: number, weight: number): number {
 
 function dynamics(strength: number, input: number): number {
   return lerp(1, input, strength / 100)
-}
-
-function curveValue(curve: readonly number[], input: number): number {
-  const position = 4 * clamp(input)
-  const index = Math.min(3, Math.floor(position))
-  return lerp(curve[index], curve[index + 1], position - index) / 100
 }
 
 function response(strength: number, curve: readonly number[], input: number): number {

@@ -1,5 +1,6 @@
 import { detailDefaults, maxOperations, maxSamples, sizes, surface } from '../contract.js'
 import type { AreaFill, RegionEdit, BrushSettings, BrushTip, Operation, Sample, Tool } from '../contract.js'
+import { legacyCurveSamples } from './curves.js'
 import { cloneDetail, inRange, readDetail, readMotion } from './detail.js'
 import { LayerStack, readLayer } from './layers.js'
 import type { LayerChange } from '../contract.js'
@@ -136,9 +137,9 @@ function readSettings(value: unknown, table?: BrushTip[]): BrushSettings | undef
     const detail = readDetail(value.detail)
     if (!detail) return
     // Earlier v5 documents shared the size curve with pressure-sensitive
-    // ink. Store each active channel explicitly on new strokes so a later
-    // load can distinguish an independent linear response from that legacy one.
-    if (detail.pressureCurve) {
+    // ink. With five-sample size curves, save a new stroke's independent
+    // linear ink responses explicitly so a later load can distinguish them.
+    if (detail.pressureCurve?.length === legacyCurveSamples) {
       const fallback = table ? detail.pressureCurve : detailDefaults.pressureCurve
       if (detail.opacityPressure) detail.opacityPressureCurve ??= [...fallback]
       if (detail.densityPressure) detail.densityPressureCurve ??= [...fallback]

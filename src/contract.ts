@@ -51,6 +51,11 @@ export const detailDefaults = {
   postCorrection: 0, taperStart: 0, taperEnd: 0, taperMin: 0, taperOpacity: false,
   antiOverflow: false, tolerance: 10, areaScale: 0,
 }
+/**
+ * Response curves are either five legacy output percentages at quarter inputs or
+ * flattened [input, output] percentages for 2–256 smooth control points.
+ * Smooth points increase in input from 0 to 100, inclusive.
+ */
 export type BrushDetail = Partial<typeof detailDefaults>
 export interface BrushMotion {
   /** Normalized tilt and speed, pen azimuth in signed degrees. */
