@@ -15,7 +15,7 @@ function stroke(samples: Sample[] = [center], brush: typeof pen | typeof eraser 
 }
 
 function documentOf(...operations: Operation[]): SketchDocument {
-  return { version: 1, ...surface, operations }
+  return { version: 1, ...surface, paper: true, operations }
 }
 
 function fakeCanvas() {
@@ -427,7 +427,7 @@ describe('PNG export', () => {
     expect(drawing.finish()).toBe(true)
   })
 
-  test('defaults to a transparent intrinsic export and rejects bad options before allocating', async () => {
+  test('defaults to an intrinsic export with white Paper and rejects bad options before allocating', async () => {
     const live = fakeCanvas()
     const output = fakeCanvas()
     live.canvas.ownerDocument.createElement.mockReturnValue(output.canvas)
@@ -441,7 +441,7 @@ describe('PNG export', () => {
     expect(live.canvas.ownerDocument.createElement).not.toHaveBeenCalled()
     await expect(drawing.exportPng()).resolves.toBeInstanceOf(Blob)
     expect(output.dimensionsAtEncoding).toEqual([[1200, 900]])
-    expect(output.context.fillRect).not.toHaveBeenCalled()
+    expect(output.fills).toEqual([{ color: '#ffffff', mode: 'destination-over' }])
     expect(output.context.getImageData).not.toHaveBeenCalled()
     expect([output.canvas.width, output.canvas.height]).toEqual([0, 0])
   })

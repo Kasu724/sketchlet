@@ -128,6 +128,8 @@ export interface RegionEdit {
 export type Operation = Stroke | AreaFill | RegionEdit | { type: 'clear'; layer?: number } | LayerChange
 export interface SketchDocument {
   version: 1 | 2 | 3 | 4 | 5 | 6 | 7
+  /** Start the layer history with a white Paper layer (id 0) below Layer 1. */
+  paper?: boolean
   activeLayer?: number
   width: 1200
   height: 900

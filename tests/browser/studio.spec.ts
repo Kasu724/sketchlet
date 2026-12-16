@@ -168,7 +168,7 @@ test('import ABR and SUT through the file input and replay both in PNG output', 
   const pixels = await host(page).evaluate(async (el: SketchletCanvas, doc) => {
     el.clear()
     el.loadDocument(doc)
-    const image = await createImageBitmap(await el.exportPng())
+    const image = await createImageBitmap(await el.exportPng({ background: 'transparent' }))
     const canvas = window.document.createElement('canvas')
     canvas.width = 1200
     canvas.height = 900

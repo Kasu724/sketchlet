@@ -325,7 +325,9 @@ export function readDocument(value: unknown): {
   }
 
   const operations: PackedOperation[] = []
-  const stack = new LayerStack()
+  if (value.paper !== undefined && typeof value.paper !== 'boolean') throw new TypeError('Invalid Sketchlet paper')
+  // Unmarked histories predate Paper. Preserve their layer indices on replay.
+  const stack = new LayerStack(value.paper ?? count === 0)
   let sampleCount = 0
   let penCount = 0
   let brushCount = 0
@@ -409,7 +411,7 @@ export function readDocument(value: unknown): {
     throw new TypeError('Sketchlet version 7 requires a selection edit')
   }
   if (value.version === 6 || (value.version === 7 && (stack.edited || value.activeLayer !== undefined))) {
-    if (!stack.edited || typeof value.activeLayer !== 'number' || !stack.marks.has(value.activeLayer)) throw new TypeError('Invalid active Sketchlet layer')
+    if ((!stack.edited && value.activeLayer !== 0) || typeof value.activeLayer !== 'number' || !stack.marks.has(value.activeLayer)) throw new TypeError('Invalid active Sketchlet layer')
     stack.active = value.activeLayer
     penCount = Number(!stack.empty)
   }

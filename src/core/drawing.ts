@@ -334,9 +334,10 @@ export class Drawing {
     this.#count(removed, -1)
     if (removed.type === 'stroke') this.#tips.deleteBrush(removed.brush)
     this.#redoStack.push(removed)
-    const stack = new LayerStack()
+    const stack = new LayerStack(this.#stack.startsWithPaper)
     for (const operation of this.#operations) stack.apply(operation)
-    const focus = removed.type === 'layer' ? removed.id : removed.layer ?? 1
+    const focus = removed.type !== 'layer' ? removed.layer ?? 1
+      : removed.action === 'set' && removed.key === 'visible' ? this.#stack.active : removed.id
     if (stack.marks.has(focus)) stack.active = focus
     this.#stack = stack
     this.#renderer?.replay(this.#stack)
@@ -396,7 +397,12 @@ export class Drawing {
     const table = new TipTable()
     const operations = this.#operations.map(operation => snapshot(operation, table))
     if (this.#active) operations.push(snapshot(this.#active, table))
-    return { version: this.version, ...surface, operations, ...(this.#stack.edited && { activeLayer: this.#stack.active }), ...(table.tips.length && { tips: table.tips }) }
+    return {
+      version: this.version, ...surface, operations,
+      ...((this.#stack.startsWithPaper || !operations.length) && { paper: this.#stack.startsWithPaper }),
+      ...(this.#stack.edited && { activeLayer: this.#stack.active }),
+      ...(table.tips.length && { tips: table.tips }),
+    }
   }
 
   loadDocument(value: unknown): void {

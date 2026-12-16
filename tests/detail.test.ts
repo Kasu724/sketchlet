@@ -251,7 +251,7 @@ test('validates ordered extra tips and shares their mask indices across brush ro
   drawing.loadDocument(saved)
   expect(drawing.getDocument()).toEqual(saved)
   drawing.undo()
-  expect(drawing.getDocument()).toEqual({ version: 1, ...surface, operations: [] })
+  expect(drawing.getDocument()).toEqual({ version: 1, ...surface, paper: true, operations: [] })
 
   const load = (extra: number[], tip?: number, version = 5) => drawing.loadDocument({
     version, ...surface, tips: saved.tips, operations: [stroke({ ...solid, tip, extraTips: extra })],

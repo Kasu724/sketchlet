@@ -78,7 +78,7 @@ test('preview, cancel, release and undo a single outlined or filled shape', asyn
   expect(filled.operations[1]).toMatchObject({ fill: true })
   const pixels = await host(page).evaluate(async (el: SketchletCanvas, doc) => {
     el.loadDocument(doc)
-    const image = await createImageBitmap(await el.exportPng())
+    const image = await createImageBitmap(await el.exportPng({ background: 'transparent' }))
     const sheet = document.createElement('canvas')
     sheet.width = image.width
     sheet.height = image.height

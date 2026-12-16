@@ -39,6 +39,10 @@ footer { font-size:11px; padding:4px 11px; gap:8px; border-top:1px solid var(--l
 canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio:4 / 3; background:var(--sketchlet-surface, white);
   box-shadow:0 1px 7px #0007; touch-action:none }
 .viewport > canvas:focus { outline:none }
+.studio[data-paper] .viewport > canvas { background:white }
+.studio[data-transparency] .viewport > canvas, .studio[data-transparency] .navigator-preview::before {
+  background:repeating-conic-gradient(white 0 25%, var(--paper-shade) 25% 50%) 0 0 / 12px 12px;
+}
 .brush-cursor, .cursor-mat { position:absolute; inset:0; display:none; width:100%; height:100%;
   pointer-events:none; stroke:white; stroke-width:1px; stroke-linecap:round; z-index:2 }
 .brush-cursor { mix-blend-mode:difference }

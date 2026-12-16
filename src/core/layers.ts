@@ -3,6 +3,8 @@ import type { PackedOperation, Paint } from './model.js'
 
 export interface Layer {
   id: number
+  /** A fixed white background. It has no editable pixels. */
+  paper?: true
   name: string
   visible: boolean
   locked: boolean
@@ -37,19 +39,31 @@ export class LayerStack {
   readonly layers = [blank(1)]
   readonly marks = new Map<number, Paint[]>([[1, []]])
   active = 1
-  edited = false
+  #edited = false
   #next = 2
 
+  constructor(readonly startsWithPaper = true) {
+    if (startsWithPaper) {
+      this.layers.unshift({ ...blank(0), name: 'Paper', paper: true })
+      this.marks.set(0, [])
+    }
+  }
+
+  get edited() { return this.#edited || this.active === 0 }
+  get paperOpacity() {
+    const bottom = this.layers[0]
+    return bottom.paper && bottom.visible ? bottom.opacity : 0
+  }
   get current() { return this.layers.find(layer => layer.id === this.active)! }
   get empty() { return !this.layers.some(layer => layer.visible && layer.opacity && this.marks.get(layer.id)!.length) }
-  get writable() { return !this.current.locked && this.current.visible }
+  get writable() { return !this.current.paper && !this.current.locked && this.current.visible }
   get hasInk() { return !!this.marks.get(this.active)!.length }
 
   apply(op: PackedOperation): boolean {
     if (op.type !== 'layer') {
       const id = op.layer ?? 1
       const layer = this.layers.find(item => item.id === id)
-      if (!layer || layer.locked || !layer.visible) return false
+      if (!layer || layer.paper || layer.locked || !layer.visible) return false
       const items = this.marks.get(id)!
       this.active = id
       if (op.type === 'region') {
@@ -87,27 +101,27 @@ export class LayerStack {
         break
       }
       case 'remove':
-        if (layer.locked || this.layers.length === 1) return false
+        if (layer.locked || this.layers.length === 1 || (!layer.paper && this.layers[0].paper && this.layers.length === 2)) return false
         this.layers.splice(index, 1)
         this.marks.delete(op.id)
-        next = this.layers[Math.max(0, index - 1)].id
+        next = this.layers[Math.max(this.layers[0].paper ? 1 : 0, index - 1)].id
         break
       case 'up':
       case 'move':
       case 'down': {
         const to = op.action === 'move' ? op.to : index + (op.action === 'up' ? 1 : -1)
-        if (to === index || !this.layers[to]) return false
+        if (layer.paper || to === index || !this.layers[to] || this.layers[to].paper) return false
         this.layers.splice(index, 1)
         this.layers.splice(to, 0, layer)
         break
       }
       case 'set':
-        if (layer[op.key] === op.value) return false
+        if ((layer.paper && op.key === 'alphaLock') || layer[op.key] === op.value) return false
         Object.assign(layer, { [op.key]: op.value })
         if (op.key === 'visible') next = this.active
         break
     }
-    this.edited = true
+    this.#edited = true
     this.active = next
     return true
   }

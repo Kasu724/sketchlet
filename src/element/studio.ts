@@ -109,7 +109,20 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   const colors = colorPanel(host)
   const overview = navigatorPanel(nav, canvas)
   const selection = selectionUI(host, nav, canvas, viewport, drawing, changed, overview.refresh, dismiss)
-  const layers = layerPanel(change => selection.guard(() => edit(change)), value => drawing.previewOpacity(value))
+  function showPaper(preview?: number) {
+    const stack = drawing.stack
+    const opacity = stack.layers[0].visible ? preview ?? stack.paperOpacity : 0
+    studio.toggleAttribute('data-paper', stack.startsWithPaper)
+    studio.toggleAttribute('data-transparency', stack.startsWithPaper && opacity < 100)
+    if (stack.startsWithPaper && opacity < 100) {
+      const shade = Math.round(185 + .7 * opacity)
+      studio.style.setProperty('--paper-shade', `rgb(${shade} ${shade} ${shade})`)
+    }
+  }
+  const layers = layerPanel(change => selection.guard(() => edit(change)), value => {
+    if (drawing.stack.current.paper) showPaper(value)
+    else drawing.previewOpacity(value)
+  })
   const brushes = brushPanels(host)
   nav.bindViewport(viewport, brushes.current, () => selection.name === 'Lasso')
   const rail = toolRail(get('.rail'))
@@ -291,10 +304,11 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       canvas.setAttribute('aria-label', host.label)
       const stack = drawing.stack
       layers.sync(stack.layers, stack.active, disabled, id => drawing.preview(id))
+      showPaper()
       canvas.setAttribute('aria-disabled', String(disabled || drawing.full || !stack.writable))
       notice.hidden = !disabled && !drawing.full && stack.writable
       notice.textContent = disabled ? 'Drawing locked' : drawing.full ? 'History full. Undo to continue.'
-        : !stack.current.visible ? 'Layer hidden' : 'Layer locked'
+        : stack.current.paper ? 'Select a drawing layer to paint' : !stack.current.visible ? 'Layer hidden' : 'Layer locked'
       control('undo').disabled = disabled || !drawing.canUndo
       control('redo').disabled = disabled || !drawing.canRedo
       control('clear').disabled = disabled || !drawing.canClear

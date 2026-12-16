@@ -9,7 +9,7 @@ interface Drag {
   offsetY: number
 }
 
-export function layerDrag(stack: HTMLElement, move: (id: number, to: number) => void) {
+export function layerDrag(stack: HTMLElement, firstMovableIndex: () => number, move: (id: number, to: number) => void) {
   const ghost = document.createElement('div')
   const marker = document.createElement('div')
   ghost.className = 'layer-ghost'
@@ -36,6 +36,7 @@ export function layerDrag(stack: HTMLElement, move: (id: number, to: number) => 
     const boxes = rows.map(row => row.getBoundingClientRect())
     let gap = boxes.findIndex(box => y < box.top + box.height / 2)
     if (gap < 0) gap = boxes.length
+    gap = Math.min(gap, boxes.length - firstMovableIndex())
     const index = gap > from ? gap - 1 : gap
     if (index === from) return
     return { to: rows.length - 1 - index, edge: boxes[gap]?.top ?? boxes.at(-1)!.bottom }

@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
 async function pixels(page: Page) {
   return host(page).evaluate(async (el: SketchletCanvas) => {
     el.loadDocument(JSON.parse(JSON.stringify(el.getDocument())))
-    const image = await createImageBitmap(await el.exportPng())
+    const image = await createImageBitmap(await el.exportPng({ background: 'transparent' }))
     const sheet = document.createElement('canvas')
     sheet.width = 1200
     sheet.height = 900

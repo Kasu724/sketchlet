@@ -27,7 +27,7 @@ export function readExportOptions(options: ExportOptions): PngOptions {
     throw new RangeError('Sketchlet PNG dimensions must be 4:3 and within the pixel limit')
   }
 
-  if (background === undefined || background === 'transparent') return { width, height, background: undefined }
+  if (background === undefined || background === 'transparent') return { width, height, background }
   const color = hexColor(background)
   if (!color) throw new TypeError('Sketchlet PNG background must be transparent or a six-digit hex color')
   return { width, height, background: color }
@@ -60,9 +60,11 @@ export async function renderPng(
     const renderer = new Compositor(context)
     try { renderer.replay(stack, active) } finally { renderer.release() }
     if (skipEmpty && !hasVisibleInk(context, width, height)) return null
-    if (background) {
+    const color = background ?? (stack.paperOpacity ? '#ffffff' : undefined)
+    if (color && color !== 'transparent') {
+      context.globalAlpha = background === undefined ? stack.paperOpacity / 100 : 1
       context.globalCompositeOperation = 'destination-over'
-      context.fillStyle = background
+      context.fillStyle = color
       context.fillRect(0, 0, surface.width, surface.height)
     }
 

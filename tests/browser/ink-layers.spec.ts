@@ -50,7 +50,34 @@ test('transparent ink uses the selected nib and reveals only underlying layers',
   expect(await pixel(page, .53)).toEqual([255, 0, 0, 255])
 })
 
+test('Paper controls the sheet, Navigator and default PNG background independently of ink', async ({ page }) => {
+  const corner = (background?: string) => host(page).evaluate(async (el: SketchletCanvas, background) => {
+    const image = await createImageBitmap(await el.exportPng({ background, width: 40, height: 30 }))
+    const ctx = el.ownerDocument.createElement('canvas').getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+    image.close()
+    return Array.from(ctx.getImageData(39, 29, 1, 1).data)
+  }, background)
+  expect(await corner()).toEqual([255, 255, 255, 255])
+  expect(await corner('transparent')).toEqual([0, 0, 0, 0])
+  expect(await corner('#123456')).toEqual([18, 52, 86, 255])
+  await button(page, 'Show Paper').click()
+  await expect(button(page, 'Layer 1')).toHaveAttribute('aria-pressed', 'true')
+  await expect(sheet(page)).toHaveCSS('background-image', /conic-gradient/)
+  await expect(host(page).locator('.navigator-paper')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  expect(await corner()).toEqual([0, 0, 0, 0])
+  await button(page, 'Undo').click()
+  await expect(button(page, 'Layer 1')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Paper').click()
+  await host(page).getByRole('slider', { name: 'Layer opacity', exact: true }).fill('50')
+  await host(page).evaluate((el: SketchletCanvas) => el.loadDocument(el.getDocument()))
+  const faded = await corner()
+  expect(faded.slice(0, 3)).toEqual([255, 255, 255])
+  expect(Math.abs(faded[3] - 128)).toBeLessThanOrEqual(1)
+})
+
 test('layer order, opacity, hidden layers and PNG output match the displayed composite', async ({ page }) => {
+  await button(page, 'Show Paper').click()
   await color(page, '#ff0000', 180)
   await sheet(page).click()
   await button(page, 'Add layer').click()

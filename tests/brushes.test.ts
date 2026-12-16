@@ -96,7 +96,7 @@ describe('studio brush documents', () => {
     expect(drawing.undo()).toBe(true)
     expect(drawing.getDocument().tips?.[0].width).toBe(2)
     expect(drawing.undo()).toBe(true)
-    expect(drawing.getDocument()).toEqual(documentOf(1, stroke()))
+    expect(drawing.getDocument()).toEqual({ ...documentOf(1, stroke()), paper: true })
   })
 
   test('rejects invalid settings, invalid alpha encodings and version mismatches atomically', () => {

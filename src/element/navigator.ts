@@ -9,8 +9,13 @@ export const navigatorStyles = `
   display:grid; place-items:center; container-type:size; min-height:0; overflow:hidden;
   margin:3px 3px 2px; background:#2d2f34; border:1px solid #25262a; touch-action:none;
 }
+.navigator-paper, .navigator-preview::before {
+  grid-area:1/1; width:min(100cqw, 133.333333cqh); aspect-ratio:4/3;
+}
+.studio[data-transparency] .navigator-preview::before { content:""; pointer-events:none }
+.studio[data-transparency] .navigator-paper { background-color:transparent }
 .navigator-paper {
-  position:relative; width:min(100cqw, 133.333333cqh); aspect-ratio:4/3;
+  position:relative;
   background:white center / 100% 100% no-repeat; cursor:crosshair; overflow:hidden;
 }
 .navigator-preview[data-panning] .navigator-paper { cursor:grabbing }

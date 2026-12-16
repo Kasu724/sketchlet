@@ -6,6 +6,7 @@ const icons = {
   hidden: '<path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8ZM2 14 14 2"/>',
   lock: '<rect x="3.5" y="7" width="9" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2M8 10v1"/>',
   alpha: '<path d="M2.5 6V2.5H6m4 0h3.5V6M2.5 10v3.5H6M10 13.5h3.5V10M6 6h2v2H6zm2 2h2v2H8z"/>',
+  paper: '<path d="M4 2h5l3 3v9H4zM9 2v3h3"/>',
   up: '<path d="M8 13V3m-4 4 4-4 4 4"/>',
   down: '<path d="M8 3v10m-4-4 4 4 4-4"/>',
   add: '<path d="M8 3v10M3 8h10"/>',
@@ -65,6 +66,7 @@ export const layerStyles = `
   display:flex; align-items:center; gap:8px; padding:4px 7px; text-align:start; border-radius:0;
   grid-area:1 / 2; white-space:nowrap; cursor:grab; touch-action:none;
 }
+.layer-row[data-paper] .layer-select { cursor:pointer; touch-action:pan-y }
 .layer-select[aria-pressed=true] {
   background:#526683; border-color:transparent; border-inline-start-color:#adc8ef;
 }
@@ -72,6 +74,7 @@ export const layerStyles = `
   width:33px; height:29px; flex:none; border:1px solid #2a2d33;
   background:#f1f2f5 conic-gradient(#bfc3ca 25%, #f1f2f5 0 50%, #bfc3ca 0 75%, #f1f2f5 0) 0 0 / 8px 8px;
 }
+.layer-row[data-paper] .layer-thumb { background:#fff }
 .layer-thumb img { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none }
 .layer-name { overflow:hidden; text-overflow:ellipsis; flex:1 }
 .layer-flags { display:flex; align-items:center; gap:2px; color:#e0e5ec }
@@ -104,6 +107,7 @@ interface Row {
   image: HTMLImageElement
   lock: HTMLSpanElement
   alpha: HTMLSpanElement
+  paper: HTMLSpanElement
   field: HTMLInputElement
 }
 
@@ -142,13 +146,24 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
   stack.setAttribute('role', 'list')
   stack.setAttribute('aria-label', 'Layer stack')
   content.append(opacity, actions, stack)
-  const drag = layerDrag(stack, (id, to) => edit({ action: 'move', id, to }))
   const rows = new Map<number, Row>()
   let layers: readonly Layer[] = []
   let active: Layer | undefined
   let disabled = false
   let renaming: { id: number; row: Row } | undefined
   let opacityEdit: { id: number; initial: number; cancelled: boolean } | undefined
+  const firstMovableIndex = () => layers[0]?.paper ? 1 : 0
+  const drag = layerDrag(stack, firstMovableIndex, (id, to) => edit({ action: 'move', id, to }))
+
+  function canRemove(layer: Layer | undefined) {
+    return !!layer && !layer.locked && (layer.paper || layers.length > firstMovableIndex() + 1)
+  }
+
+  function canMove(index: number, direction: number) {
+    const first = firstMovableIndex()
+    const to = index + direction
+    return index >= first && to >= first && to < layers.length
+  }
 
   const focused = () => (content.getRootNode() as Document | ShadowRoot).activeElement
   const focusLayer = (id = active?.id) => {
@@ -207,7 +222,7 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
     if (active && !disabled) edit({ action: 'set', id: active.id, key: 'locked', value: !active.locked })
   }
   alpha.onclick = () => {
-    if (active && !disabled) edit({ action: 'set', id: active.id, key: 'alphaLock', value: !active.alphaLock })
+    if (active && !alpha.disabled) edit({ action: 'set', id: active.id, key: 'alphaLock', value: !active.alphaLock })
   }
   for (const [button, action] of [[up, 'up'], [down, 'down'], [add, 'add'], [remove, 'remove']] as const) {
     button.onclick = () => {
@@ -250,9 +265,10 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
       startRename(id, row)
       return
     }
+    const index = layers.findIndex(layer => layer.id === id)
     if (event.key === 'Delete' && !event.altKey) {
       event.preventDefault()
-      if (layers.length > 1 && !layers.find(layer => layer.id === id)?.locked) {
+      if (canRemove(layers[index])) {
         edit({ action: 'remove', id })
         focusLayer()
       }
@@ -261,11 +277,10 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
     const direction = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0
     if (!direction) return
     event.preventDefault()
-    const neighbor = layers[layers.findIndex(layer => layer.id === id) + direction]
-    if (!neighbor) return
     if (event.altKey) {
-      edit({ action: direction > 0 ? 'up' : 'down', id })
-    } else {
+      if (canMove(index, direction)) edit({ action: direction > 0 ? 'up' : 'down', id })
+    } else if (layers[index + direction]) {
+      const neighbor = layers[index + direction]
       edit({ action: 'select', id: neighbor.id })
       focusLayer(neighbor.id)
     }
@@ -282,8 +297,9 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
     const select = document.createElement('button')
     select.type = 'button'
     select.className = 'layer-select'
-    select.setAttribute('aria-keyshortcuts', 'F2 Delete ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown')
-    select.onpointerdown = event => { if (!disabled && !renaming) drag.begin(event, id, select) }
+    select.onpointerdown = event => {
+      if (!disabled && !renaming && !item.hasAttribute('data-paper')) drag.begin(event, id, select)
+    }
     select.onclick = () => { if (!disabled && active?.id !== id) edit({ action: 'select', id }) }
     const thumb = document.createElement('span')
     thumb.className = 'layer-thumb'
@@ -297,7 +313,7 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
     const flags = document.createElement('span')
     flags.className = 'layer-flags'
     flags.setAttribute('aria-hidden', 'true')
-    flags.innerHTML = `<span>${icon('lock')}</span><span>${icon('alpha')}</span>`
+    flags.innerHTML = `<span>${icon('paper')}</span><span>${icon('lock')}</span><span>${icon('alpha')}</span>`
     select.append(thumb, name, flags)
     const field = document.createElement('input')
     field.type = 'text'
@@ -311,8 +327,8 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
       event.stopPropagation()
       finishRename(event.key === 'Enter', true)
     }
-    const row = { item, eye, select, name, image, lock: flags.children[0] as HTMLSpanElement,
-      alpha: flags.children[1] as HTMLSpanElement, field }
+    const [paper, lock, alpha] = Array.from(flags.children) as HTMLSpanElement[]
+    const row = { item, eye, select, name, image, paper, lock, alpha, field }
     select.ondblclick = () => startRename(id, row)
     select.onkeydown = event => rowKeys(event, id, row)
     item.append(eye, select, field)
@@ -320,6 +336,8 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
   }
 
   function syncRow(row: Row, layer: Layer, preview: string) {
+    const paper = layer.paper === true
+    row.item.toggleAttribute('data-paper', paper)
     row.eye.disabled = row.select.disabled = row.field.disabled = disabled
     if (row.eye.getAttribute('aria-pressed') !== String(layer.visible)) {
       row.eye.innerHTML = icon(layer.visible ? 'visible' : 'hidden')
@@ -329,12 +347,15 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
     row.eye.title = layer.visible ? 'Hide ' + layer.name : 'Show ' + layer.name
     row.select.setAttribute('aria-label', layer.name)
     row.select.setAttribute('aria-pressed', String(active?.id === layer.id))
-    row.select.title = layer.name + ' · Drag to reorder · Double-click or press F2 to rename'
+    row.select.setAttribute('aria-keyshortcuts',
+      'F2 Delete ArrowUp ArrowDown' + (paper ? '' : ' Alt+ArrowUp Alt+ArrowDown'))
+    row.select.title = layer.name + (paper ? '' : ' · Drag to reorder') + ' · Double-click or press F2 to rename'
     if (row.name.textContent !== layer.name) row.name.textContent = layer.name
+    row.paper.hidden = !paper
     row.lock.hidden = !layer.locked
-    row.alpha.hidden = !layer.alphaLock
-    const details = [!layer.visible && 'hidden', layer.locked && 'locked',
-      layer.alphaLock && 'transparent pixels locked'].filter(Boolean).join(', ')
+    row.alpha.hidden = paper || !layer.alphaLock
+    const details = [paper && 'paper background', !layer.visible && 'hidden', layer.locked && 'locked',
+      !paper && layer.alphaLock && 'transparent pixels locked'].filter(Boolean).join(', ')
     row.select.setAttribute('aria-description', details)
     if (preview && row.image.getAttribute('src') !== preview) row.image.src = preview
     if (!preview && row.image.hasAttribute('src')) row.image.removeAttribute('src')
@@ -355,14 +376,15 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
       if (renaming && (disabled || renaming.id !== active?.id)) finishRename(false, false)
       const index = layers.findIndex(layer => layer.id === activeId)
       const unavailable = disabled || !active
-      range.disabled = lock.disabled = alpha.disabled = unavailable
+      range.disabled = lock.disabled = unavailable
+      alpha.disabled = unavailable || !!active?.paper
       if (!opacityEdit || opacityEdit.cancelled) setOpacity(active?.opacity ?? 100)
       lock.setAttribute('aria-pressed', String(!!active?.locked))
-      alpha.setAttribute('aria-pressed', String(!!active?.alphaLock))
+      alpha.setAttribute('aria-pressed', String(!active?.paper && !!active?.alphaLock))
       add.disabled = unavailable || layers.length >= maxLayers
-      remove.disabled = unavailable || layers.length <= 1 || !!active?.locked
-      up.disabled = unavailable || index === layers.length - 1
-      down.disabled = unavailable || index <= 0
+      remove.disabled = unavailable || !canRemove(active)
+      up.disabled = unavailable || !canMove(index, 1)
+      down.disabled = unavailable || !canMove(index, -1)
 
       const focus = focused()
       const remaining = new Set(layers.map(layer => layer.id))
@@ -376,7 +398,7 @@ export function layerPanel(edit: (change: LayerEdit) => void, previewOpacity: (v
         const layer = layers[i]
         const row = rows.get(layer.id) ?? makeRow(layer.id)
         rows.set(layer.id, row)
-        syncRow(row, layer, preview(layer.id))
+        syncRow(row, layer, layer.paper ? '' : preview(layer.id))
         if (row.item !== position) stack.insertBefore(row.item, position)
         else position = position.nextElementSibling
       }
