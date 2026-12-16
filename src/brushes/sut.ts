@@ -454,8 +454,11 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
     const { detail, pressureSensitive, stabilization } = readSutDetail(variant, sourceSize, notes)
     // Dense automatic intervals must overlap along the narrow axis too.
     // A 10% gap on the long axis leaves visible teeth on an 18% nib.
-    const spacing = autoInterval ? automaticSpacing(autoInterval) : numeric(variant, 'brushinterval', 10)
-    const narrow = (autoInterval === 1 || autoInterval === 2) && !detail.spray && thickness > 0 && thickness < 100
+    // Close, line-following tips need several impressions across each
+    // short edge to keep random rotations from cutting into the stroke.
+    const close = autoInterval === 3 && detail.angleMode === 'direction' && !detail.spray
+    const spacing = close ? 2.5 : autoInterval ? automaticSpacing(autoInterval) : numeric(variant, 'brushinterval', 10)
+    const narrow = (close || autoInterval === 1 || autoInterval === 2) && !detail.spray && thickness > 0 && thickness < 100
     const brush: BrushPreset = {
       name: (text(node, 'nodename').trim() || name.trim() || 'Clip Studio Paint brush').slice(0, 128),
       size,

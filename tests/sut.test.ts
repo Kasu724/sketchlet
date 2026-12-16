@@ -152,6 +152,21 @@ describe('Clip Studio Paint brush import', () => {
     expect(brush.detail?.angleMode).toBeUndefined()
   })
 
+  it.each([
+    { flags: 0x43, notes: undefined },
+    { flags: 2, notes: undefined },
+    { flags: 0x53, notes: ['Some CSP angle dynamics could not be reproduced.'] },
+  ])('imports line direction without random rotation from flags $flags', async ({ flags, notes }) => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      addSettings(db, { BrushRotationEffector: flags })
+    })
+    const [brush] = await readSut(data, 'Directional tip')
+    expect(brush.detail?.angleMode).toBe('direction')
+    expect(brush.detail).not.toHaveProperty('angleRandom')
+    expect(brush.importNotes).toEqual(notes)
+  })
+
   it('applies the automatic spacing estimate and clamps unsupported ranges', async () => {
     const data = databaseFile((db) => {
       settingsDatabase(db)
@@ -413,6 +428,67 @@ describe('Clip Studio Paint brush import', () => {
     ]))
     expect(decode).toHaveBeenCalledTimes(4)
     expect(scale.mock.calls).toEqual([[1, 1], [1, 1], [1, 1], [1, -1]])
+  })
+
+  it('imports a directional horizontal tip with Compare density and per-dab pressure-sensitive texture subtraction', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGMQ0Qj4zwAEAAicAYyDuaz9AAAAAElFTkSuQmCC', 'base64')
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      db.exec('UPDATE Variant SET BrushRotation = 0, BrushThickness = 60, BrushVerticalThicknes = 0, BrushAutoIntervalType = 3 WHERE VariantID = 2')
+      addSettings(db, {
+        BrushRotationEffector: 0xc3, BrushRotationRandomScale: 23, CompositeMode: 34,
+        TextureImage: materialReference(materialPath), TextureCompositeMode: 2, TextureForPlot: 1, TextureDensity: 65,
+        TextureDensityEffector: effector(0x10, [41], [[0, 1], [0.625, 0.25], [1, 0]]),
+      })
+      db.exec('CREATE TABLE MaterialFile (OriginalPath TEXT, FileData BLOB)')
+      db.prepare('INSERT INTO MaterialFile VALUES (?, ?)').run(materialPath, thumbnailArchive(png))
+    })
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ close: vi.fn() }))
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => ({
+          translate: vi.fn(), scale: vi.fn(), drawImage: vi.fn(),
+          getImageData: () => ({ data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 128]) }),
+        }),
+      }),
+    })
+
+    const [brush] = await readSut(data, 'Textured lines')
+    expect(brush).toMatchObject({
+      roundness: 60,
+      angle: -90,
+      spacing: 1.5,
+      textureTip: { width: 2, height: 1, alpha: 'AIA=' },
+      detail: {
+        angleMode: 'direction',
+        blend: 'compare-density',
+        texture: 'material',
+        textureDensity: 65,
+        textureMode: 'subtract',
+        textureEach: true,
+        texturePressure: 59,
+        texturePressureCurve: [0, 100, 62.5, 25, 100, 0],
+      },
+      importNotes: ['Automatic CSP brush spacing is approximated.', 'The brush texture uses its embedded preview.'],
+    })
+    expect(brush.detail?.angleRandom).toBeCloseTo(41.4)
+  })
+
+  it('retains texture pressure strength when the curve is damaged and reports unsupported inputs', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      const textureEffect = effector(0x30, [41, 50], [[0, 1], [1, 0]])
+      textureEffect.writeDoubleBE(NaN, 64)
+      addSettings(db, { TextureImage: materialReference(materialPath), TextureDensityEffector: textureEffect })
+    })
+    const [brush] = await readSut(data, 'Damaged texture response')
+    expect(brush.detail?.texturePressure).toBe(59)
+    expect(brush.detail).not.toHaveProperty('texturePressureCurve')
+    expect(brush.importNotes).toEqual([
+      'The brush texture pressure curve could not be read.',
+      'Some CSP texture density effects could not be reproduced.',
+      'The CSP texture could not be loaded.',
+    ])
   })
 
   it('bounds the number of tips per brush and total source pixels across presets', async () => {

@@ -35,6 +35,7 @@ export const sutDetailFields = detailFields.map((field) => field.toLowerCase())
 const pressure = 0x10
 const tilt = 0x20
 const velocity = 0x40
+const directionOfLine = 0x40
 const random = 0x80
 const unitAt350Dpi = [1, 350 / 2.54, 350 / 25.4, 350, 350 / 72]
 
@@ -140,7 +141,7 @@ function isDefaultCurve(curve: number[], fallback: number[]): boolean {
 const blendModes: Record<number, BrushDetail['blend']> = {
   0: 'source-over', 1: 'darken', 2: 'multiply', 3: 'color-burn', 6: 'lighten', 7: 'screen', 8: 'color-dodge',
   10: 'lighter', 12: 'overlay', 13: 'soft-light', 14: 'hard-light', 15: 'difference', 20: 'exclusion',
-  24: 'hue', 25: 'saturation', 26: 'color', 27: 'destination-out',
+  24: 'hue', 25: 'saturation', 26: 'color', 27: 'destination-out', 34: 'compare-density',
 }
 const dualModes: Record<number, BrushDetail['dualMode']> = {
   1: 'darken', 2: 'multiply', 5: 'subtract', 10: 'add', 11: 'add',
@@ -260,10 +261,10 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
   }
 
   const angleFlags = get('BrushRotationEffector')
-  // The combined base flags occur on exported fixed-angle tips.
-  if ((angleFlags & 0x03) === 0x02) detail.angleMode = 'direction'
+  // The 0x40 bit selects line direction in rotation effectors, where 0x03 alone is fixed.
+  if ((angleFlags & directionOfLine) || (angleFlags & 0x03) === 0x02) detail.angleMode = 'direction'
   if (angleFlags & random) detail.angleRandom = clamp(get('BrushRotationRandomScale', 100) * 1.8, 0, 180)
-  if (angleFlags & ~(0x03 | random)) notes.add('Some CSP angle dynamics could not be reproduced.')
+  if (angleFlags & ~(0x03 | directionOfLine | random)) notes.add('Some CSP angle dynamics could not be reproduced.')
   if (has('BrushRibbon')) detail.ribbon = true
   if (has('BrushBlendPatternByDarken')) detail.darkenTips = true
   if (has('BrushContinuousPlot')) detail.continuous = true
@@ -298,9 +299,16 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
     if (has('TextureReverseDensity')) detail.textureInvert = true
     if (has('TextureForPlot')) detail.textureEach = true
     const mode = get('TextureCompositeMode')
-    if (mode === 1) detail.textureMode = 'subtract'
+    if (mode === 1 || mode === 2) detail.textureMode = 'subtract'
     else if (mode) notes.add('The CSP texture mode uses Multiply in Sketchlet.')
-    if (has('TextureStressDensity') || effector('TextureDensityEffector')?.flags) {
+    const textureEffect = effector('TextureDensityEffector')
+    setAmount('texturePressure', textureEffect, pressure)
+    if (detail.texturePressure) {
+      const curve = importCurve(textureEffect?.pressureCurve, 'texture pressure', notes)
+      if (curve && !isDefaultCurve(curve, detailDefaults.texturePressureCurve)) detail.texturePressureCurve = curve
+    }
+    if (has('TextureStressDensity') || (detail.texturePressure && !detail.textureEach) ||
+        (textureEffect && (textureEffect.extraData || textureEffect.flags & ~pressure))) {
       notes.add('Some CSP texture density effects could not be reproduced.')
     }
   }
