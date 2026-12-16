@@ -1,4 +1,5 @@
 import { detailDefaults, type BrushDetail } from '../contract.js'
+import { maxCurvePoints } from '../core/curves.js'
 
 export type SutValue = number | string | Uint8Array | null
 export type SutRow = ReadonlyMap<string, SutValue>
@@ -35,11 +36,9 @@ const pressure = 0x10
 const tilt = 0x20
 const velocity = 0x40
 const random = 0x80
-const curvePositions = [0, 0.25, 0.5, 0.75, 1]
 const unitAt350Dpi = [1, 350 / 2.54, 350 / 25.4, 350, 350 / 72]
 
-type Point = [number, number]
-type Curve = Point[] | 'invalid' | undefined
+type Curve = number[] | 'invalid' | undefined
 interface Effector {
   flags: number
   minimums: number[]
@@ -71,22 +70,30 @@ export function automaticSpacing(interval: number): number {
   return [5, 10, 25][interval - 1] ?? 10
 }
 
-function pointsFrom(view: DataView, offset: number, length: number): Curve {
+function pointsFrom(view: DataView, offset: number, length: number, reverse = false): Curve {
   if (!length) return
   if (length < 12 || length > view.byteLength - offset) return 'invalid'
   const count = view.getUint32(offset + 4)
-  if (count < 2 || count > 256 || view.getUint32(offset) !== 12 ||
+  if (count < 2 || count > maxCurvePoints || view.getUint32(offset) !== 12 ||
     view.getUint32(offset + 8) !== 16 || 12 + 16 * count !== length) return 'invalid'
-  const points: Point[] = []
+  const curve: number[] = []
   let previous = -1
   for (let i = 0; i < count; i++) {
-    const x = view.getFloat64(offset + 12 + 16 * i)
-    const y = view.getFloat64(offset + 20 + 16 * i)
-    if (!Number.isFinite(x) || !Number.isFinite(y) || x <= previous || x < 0 || x > 1 || y < 0 || y > 1) return 'invalid'
-    points.push([x, y])
-    previous = x
+    // CSP's tilt x-axis starts at horizontal. Sketchlet records upright as 0.
+    const pointOffset = offset + 12 + 16 * (reverse ? count - 1 - i : i)
+    const x = view.getFloat64(pointOffset)
+    const y = view.getFloat64(pointOffset + 8)
+    const input = 100 * (reverse ? 1 - x : x)
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1 || input <= previous) {
+      return 'invalid'
+    }
+    curve.push(input, 100 * y)
+    previous = input
   }
-  return points
+  // Extend the nearest response when a file leaves either endpoint out.
+  if (curve[0] > 0) curve.unshift(0, curve[1])
+  if (previous < 100) curve.push(100, curve[curve.length - 1])
+  return curve.length <= 2 * maxCurvePoints ? curve : 'invalid'
 }
 
 function readEffector(value: SutValue | undefined): Effector | undefined {
@@ -102,23 +109,11 @@ function readEffector(value: SutValue | undefined): Effector | undefined {
   return {
     flags, minimums,
     pressureCurve: flags & pressure ? pointsFrom(view, header, pressureLength) : undefined,
-    tiltCurve: flags & tilt ? pointsFrom(view, header + pressureLength, tiltLength) : undefined,
+    tiltCurve: flags & tilt ? pointsFrom(view, header + pressureLength, tiltLength, true) : undefined,
     tiltMaximum: header >= 44 ? view.getUint32(40) : 0,
     extraData: header + pressureLength + tiltLength < value.length ||
       (header >= 48 && view.getUint32(44) !== 0) || header > 48,
   }
-}
-
-function sampleCurve(points: Point[], x: number): number {
-  if (x <= points[0][0]) return points[0][1] * 100
-  for (let index = 1; index < points.length; index++) {
-    const [rightX, rightY] = points[index]
-    if (x <= rightX) {
-      const [leftX, leftY] = points[index - 1]
-      return (leftY + (rightY - leftY) * (x - leftX) / (rightX - leftX)) * 100
-    }
-  }
-  return points[points.length - 1][1] * 100
 }
 
 function amount(effector: Effector | undefined, input: number): number {
@@ -130,22 +125,16 @@ function tiltMaximum(effector: Effector | undefined): number {
   return effector && (effector.flags & tilt) ? effector.tiltMaximum : 0
 }
 
-function importCurve(source: Curve, label: string, notes: Set<string>, reverse = false): number[] | undefined {
+function importCurve(source: Curve, label: string, notes: Set<string>): number[] | undefined {
   if (source === 'invalid') {
     notes.add(`The brush ${label} curve could not be read.`)
     return
   }
-  if (!source) return
-  // CSP's tilt x-axis starts at horizontal. Sketchlet records upright as 0.
-  const at = (x: number) => sampleCurve(source, reverse ? 1 - x : x)
-  const curve = curvePositions.map(at)
-  if (source.some(([x, y]) => {
-    const position = 4 * (reverse ? 1 - x : x)
-    const index = Math.min(3, Math.floor(position))
-    const recovered = curve[index] + (curve[index + 1] - curve[index]) * (position - index)
-    return Math.abs(recovered - y * 100) > 1e-6
-  })) notes.add(`The CSP ${label} curve was sampled at five points.`)
-  return curve
+  return source
+}
+
+function isDefaultCurve(curve: number[], fallback: number[]): boolean {
+  return curve.length === 4 && curve[1] === fallback[0] && curve[3] === fallback[fallback.length - 1]
 }
 
 const blendModes: Record<number, BrushDetail['blend']> = {
@@ -190,7 +179,7 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
   if (pressureSensitive) {
     if (sizePressure !== 100) detail.minSize = 100 - sizePressure
     // An explicit linear curve still uses CSP's size range. The basic pen has a different response.
-    detail.pressureCurve = importCurve(sizeEffect?.pressureCurve, 'size pressure', notes) ?? [...detailDefaults.pressureCurve]
+    detail.pressureCurve = importCurve(sizeEffect?.pressureCurve, 'size pressure', notes) ?? [0, 0, 100, 100]
   }
   if (has('BrushAtLeast1Pixel')) detail.minPixel = true
   if (has('BrushSizeSyncViewScale')) detail.screenSize = true
@@ -225,8 +214,8 @@ export function readSutDetail(row: SutRow, size: number, notes: Set<string>): {
   for (const [key, effect, input, label, maximum = 100] of curves) {
     if (!amount(effect, input) && maximum <= 100) continue
     const isTilt = input === tilt
-    const curve = importCurve(isTilt ? effect?.tiltCurve : effect?.pressureCurve, label, notes, isTilt)
-    if (curve?.some((value, index) => Math.abs(value - detailDefaults[key][index]) > 1e-6)) detail[key] = curve
+    const curve = importCurve(isTilt ? effect?.tiltCurve : effect?.pressureCurve, label, notes)
+    if (curve && !isDefaultCurve(curve, detailDefaults[key])) detail[key] = curve
   }
   setAmount('gapRandom', gapEffect, random)
   if (has('BrushAdjustFlowByInterval')) detail.densityGap = true

@@ -80,6 +80,55 @@ test('dab spacing follows a tip that narrows with pressure, tilt or speed', asyn
   expect(gaps).toEqual([0, 0, 0, 0])
 })
 
+test('an edited opacity spline renders during pen input and replays alongside legacy curves', async ({ page }) => {
+  await page.goto('/')
+  const host = page.locator('sketchlet-canvas')
+  await host.getByRole('button', { name: 'Brush editor', exact: true }).click()
+  const editor = host.getByRole('dialog', { name: 'Sub Tool Detail' })
+  await editor.getByRole('slider', { name: 'Brush size', exact: true }).fill('80')
+  await editor.locator('nav').getByRole('button', { name: 'Ink', exact: true }).click()
+  await editor.getByRole('button', { name: 'Opacity Dynamics', exact: true }).click()
+  const opacity = host.getByRole('dialog', { name: 'Opacity Dynamics', exact: true })
+  await opacity.getByRole('checkbox', { name: 'Pen pressure', exact: true }).check()
+  const graph = opacity.getByRole('group', { name: 'Opacity pressure curve', exact: true })
+  await graph.getByRole('button', { name: 'Firm', exact: true }).click()
+  await graph.getByRole('slider', { name: 'Output at 50% pressure', exact: true }).press('End')
+  await page.keyboard.press('Escape')
+  await editor.getByRole('button', { name: 'Close brush editor', exact: true }).click()
+
+  const result = await host.evaluate((pad: SketchletCanvas) => {
+    const canvas = pad.shadowRoot!.querySelector('canvas')!
+    const { x, y, width, height } = canvas.getBoundingClientRect()
+    const pen = (type: string, fraction: number, pressure: number) => canvas.dispatchEvent(new PointerEvent(type, {
+      pointerType: 'pen', pointerId: 12, isPrimary: true, pressure, buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x + width * fraction, clientY: y + height * .5,
+    }))
+    pen('pointerdown', .1, .25)
+    for (let i = 1; i <= 32; i++) pen('pointermove', .1 + i * .025, i < 8 ? .25 : .5)
+    pen('pointerup', .9, 0)
+    const saved = pad.getDocument()
+    const context = canvas.getContext('2d')!
+    const alpha = () => context.getImageData(canvas.width * .5, canvas.height * .5, 1, 1).data[3]
+    const splineAlpha = alpha()
+    const pixels = canvas.toDataURL()
+    pad.loadDocument(JSON.parse(JSON.stringify(saved)))
+    const replayed = pixels === canvas.toDataURL()
+
+    const legacy = structuredClone(saved)
+    const stroke = legacy.operations[0]
+    if (stroke.type !== 'stroke' || !stroke.brush?.detail) throw Error('missing stroke detail')
+    stroke.brush.detail.opacityPressureCurve = [0, 25, 50, 75, 100]
+    pad.loadDocument(legacy)
+    return { saved: saved.operations[0], splineAlpha, replayed, legacyAlpha: alpha(), legacy: pad.getDocument().operations[0] }
+  })
+
+  expect(result.saved).toMatchObject({ brush: { detail: { opacityPressure: 100, opacityPressureCurve: [0, 0, 50, 100, 100, 100] } } })
+  expect(result.splineAlpha).toBeCloseTo(191, -1)
+  expect(result.replayed).toBe(true)
+  expect(result.legacyAlpha).toBeCloseTo(128, -1)
+  expect(result.legacy).toMatchObject({ brush: { detail: { opacityPressureCurve: [0, 25, 50, 75, 100] } } })
+})
+
 test('an imported response affects pen input and replays from its saved stroke', async ({ page }, info) => {
   const path = info.outputPath('response.sut')
   const database = new DatabaseSync(path)
@@ -119,6 +168,6 @@ test('an imported response affects pen input and replays from its saved stroke',
   expect(result.values[1]).toBeCloseTo(64, -1)
   expect(result.replayed).toBe(true)
   expect(result.saved.operations[0]).toMatchObject({
-    brush: { pressure: false, detail: { opacityPressure: 100, opacityPressureCurve: [100, 75, 50, 25, 0] } },
+    brush: { pressure: false, detail: { opacityPressure: 100, opacityPressureCurve: [0, 100, 100, 0] } },
   })
 })

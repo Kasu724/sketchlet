@@ -81,7 +81,11 @@ Point to a setting or focus it for help. Toggle the eye beside a setting to show
 
 Use the button beside **Brush size** or **Opacity** in **Tool Property** or **Sub Tool Detail** to open its dynamics menu. The **Brush Size** panel has the same button. Check **Pen pressure**, **Tilt**, **Velocity** or **Random** to enable an input. Set a minimum as a percentage of the slider value. For example, a 60% minimum on a 50 px brush gives a 30 px diameter at zero curve output. Turning an input off preserves its limits and curve for later. Click outside or press Escape to close the menu.
 
-Drag any of the five response points or use the arrow keys. Hold Shift for ten-point steps. The tilt graph runs from horizontal on the left to vertical on the right. Tilt can increase the maximum size or opacity up to 200% of its base value. Final opacity is capped at 100%. Density and thickness curves remain in **Brush tip**.
+Click the curve or an empty part of the graph to add a control point. Drag it in either direction to bend the smooth response line. Interior points stay between their neighbors. Drag a point outside the graph and release to remove it, or bring it back inside before releasing to keep it. The two endpoints move vertically and stay on the graph.
+
+With a point focused, use the arrow keys to move it, Shift for larger steps, Insert to add a point, or Delete or Backspace to remove it. **Linear** resets the graph to two endpoints. **Soft** and **Firm** give you a starting bend.
+
+In the dynamics menu, tilt runs from horizontal on the left to vertical on the right. Tilt can increase the maximum size or opacity up to 200% of its base value. Final opacity is capped at 100%. Density and thickness curves remain in **Brush tip**.
 
 The 19 categories follow the [Clip Studio Paint brush manual](https://help.clip-studio.com/en-us/manual_en/240_brushes/Customizing_brush_tools.htm). The links below open the corresponding CELSYS glossary pages. The controls and rendering described here are Sketchlet's.
 
@@ -188,7 +192,7 @@ Use **Sub Tool → Import brush** to open a local file. Successful imports appea
 
 - Photoshop `.abr` versions 1 and 2 and versions 6, 7, 9, and 10 with subversion 1 or 2 support computed shapes and sampled tips. Samples may be raw or PackBits grayscale at 8 or 16 bits. When descriptors are unsupported the reader can fall back to the available tips. Mixed collections may yield only compatible entries.
 - Clip Studio Paint `.sut` support reads compatible Node and Variant data, including size and pressure controls, ink, jitter, tip dynamics, spray, spacing, texture, dual brush, watercolor edges, correction, taper and boundary settings where recognized. Look for notes after import and at the bottom of the selected preset's detail sections. To replace missing or low-resolution artwork, load your own PNG in Brush tip, Texture or 2 - Brush tip.
-- Sketchlet can read up to 16 primary tip previews, one secondary tip and one texture. Each mask uses up to 256 × 256 pixels. Some files reference CSP library assets or lack usable embedded PNG previews. Such brushes may use a substitute or fail to import. The reader limits decoding to 96 attempts and 24 million source pixels per file. Physical dimensions assume 350 dpi. Sketchlet samples supported pressure and tilt curves at five points and tightens automatic spacing for narrow tips.
+- Sketchlet can read up to 16 primary tip previews, one secondary tip and one texture. Each mask uses up to 256 × 256 pixels. Some files reference CSP library assets or lack usable embedded PNG previews. Such brushes may use a substitute or fail to import. The reader limits decoding to 96 attempts and 24 million source pixels per file. Physical dimensions assume 350 dpi. Sketchlet preserves supported pressure and tilt control points and tightens automatic spacing for narrow tips.
 
 **Compatibility limits.** The importer uses [public observations of the SUT format](https://github.com/CanderFlower/brush-bridge/blob/main/docs/formats/csp.md) and [additional field notes](https://github.com/sandyseacastle/brush-converters/blob/main/docs/csp-internals.md). Unknown fields may be skipped. Canvas 2D approximates CSP mixing, pressure response, ribbon deformation, particle placement, dual masks and edge effects. Fine material detail and color can be lost when using preview masks. Long segments or very dense strokes may use wider spacing. Sketchlet has no vector paths for eraser intersections, separate reference layers, multi-layer erasing, rulers or vector magnets. Compare a sample stroke in both applications before relying on an imported brush.
 
@@ -329,6 +333,8 @@ Drawings with advanced strokes use version 5. A stroke can include sparse `brush
 When a stroke uses motion, `stroke.motion` stores one flattened triple per sample in order — normalized tilt and speed (0 to 1 each), then pen azimuth in degrees (−180 to 180). Pen tilt and direction depend on device support. Constant-pressure input keeps a steady pressure response. Speed effects, random variation and taper can still change the width.
 
 Mouse and touch strokes with tilt settings use `brush.detail.ignoreTilt` to bypass tilt response on replay. Older version 5 strokes that used the size pressure curve for opacity or density retain that response when loaded. New strokes store independent ink curves when needed.
+
+Edited curves use flat arrays of input and output percentages, such as `[0, 0, 50, 75, 100, 100]`. Each curve holds 2 to 256 points with strictly increasing inputs from 0 to 100. The editor and renderer use quadratic Bézier segments joined at the midpoints between neighboring interior controls. Tilt data starts at upright. Existing five-value arrays keep their original piecewise linear response on replay.
 
 ### Version 6
 

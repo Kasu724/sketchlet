@@ -137,7 +137,7 @@ describe('Clip Studio Paint brush import', () => {
   it('joins the current node variant and reads settings across SQLite pages', async () => {
     await expect(readSut(databaseFile(settingsDatabase), 'from filename')).resolves.toEqual([{
       name: '鉛筆', size: 24.5, opacity: 95, flow: 63, hardness: 35, spacing: 22.5,
-      roundness: 40, angle: -150, pressure: true, detail: { pressureCurve: [0, 25, 50, 75, 100] },
+      roundness: 40, angle: -150, pressure: true, detail: { pressureCurve: [0, 0, 100, 100] },
     }])
   })
 
@@ -164,7 +164,7 @@ describe('Clip Studio Paint brush import', () => {
     }])
   })
 
-  it('resamples size pressure and imports sparse ink, tip, spray and correction settings', async () => {
+  it('imports size pressure handles and sparse ink, tip, spray and correction settings', async () => {
     const data = databaseFile((db) => {
       settingsDatabase(db)
       db.prepare('UPDATE Variant SET BrushSize = 40, BrushSizeEffector = ? WHERE VariantID = 2')
@@ -185,7 +185,7 @@ describe('Clip Studio Paint brush import', () => {
     expect(brush).toMatchObject({
       name: '鉛筆', size: 40, angle: -135, stabilization: 72, pressure: true,
       detail: {
-        pressureCurve: [12.5, 43.75, 75, 87.5, 100], minSize: 15, minPixel: true, screenSize: true,
+        pressureCurve: [0, 12.5, 50, 75, 100, 100], minSize: 15, minPixel: true, screenSize: true,
         sizeTilt: 20, sizeSpeed: 25, sizeRandom: 5, opacityPressure: 60, opacityRandom: 20,
         densityPressure: 50, gapRandom: 30, blend: 'multiply', aa: 'strong', densityGap: true,
         angleRandom: 45, ribbon: true, continuous: true,
@@ -213,15 +213,62 @@ describe('Clip Studio Paint brush import', () => {
     })
     const [brush] = await readSut(data, 'Dynamics')
     expect(brush.detail).toEqual({
-      pressureCurve: [0, 6.25, 12.5, 56.25, 100],
-      sizeTiltMax: 150, sizeTiltCurve: [0, 12.5, 25, 62.5, 100],
-      opacityPressure: 80, opacityPressureCurve: [25, 50, 75, 87.5, 100],
-      opacityTilt: 75, opacityTiltCurve: [50, 37.5, 25, 12.5, 0],
-      densityPressure: 85, densityPressureCurve: [100, 75, 50, 25, 0],
-      densityTilt: 90, densityTiltCurve: [0, 12.5, 25, 37.5, 50], densitySpeed: 60,
-      thicknessPressure: 50, thicknessPressureCurve: [0, 0, 0, 50, 100],
+      pressureCurve: [0, 0, 50, 12.5, 100, 100],
+      sizeTiltMax: 150, sizeTiltCurve: [0, 0, 50, 25, 100, 100],
+      opacityPressure: 80, opacityPressureCurve: [0, 25, 50, 75, 100, 100],
+      opacityTilt: 75, opacityTiltCurve: [0, 50, 100, 0],
+      densityPressure: 85, densityPressureCurve: [0, 100, 100, 0],
+      densityTilt: 90, densityTiltCurve: [0, 0, 100, 50], densitySpeed: 60,
+      thicknessPressure: 50, thicknessPressureCurve: [0, 0, 50, 0, 100, 100],
     })
     expect(brush.importNotes).toBeUndefined()
+  })
+
+  it('extends missing endpoints, preserves collinear handles, and omits matching two-point defaults', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      addSettings(db, {
+        BrushOpacityEffector: effector(0x30, [20, 25], [[0, 0], [0.2, 0.2], [1, 1]], [[0.125, 1], [0.875, 0]]),
+        BrushFlowEffector: effector(0x30, [15, 10], [[0, 0], [1, 1]], [[0, 0], [1, 1]]),
+      })
+    })
+    const [brush] = await readSut(data, 'Extended response')
+    expect(brush.detail).toMatchObject({
+      opacityPressureCurve: [0, 0, 20, 20, 100, 100],
+      opacityTiltCurve: [0, 0, 12.5, 0, 87.5, 100, 100, 100],
+    })
+    expect(brush.detail).not.toHaveProperty('densityPressureCurve')
+    expect(brush.detail).not.toHaveProperty('densityTiltCurve')
+    expect(brush.importNotes).toBeUndefined()
+  })
+
+  it('checks the 256-point limit after extending the endpoints', async () => {
+    const points: Point[] = Array.from({ length: 256 }, (_, i) => [i / 255, i % 2])
+    const missingStart: Point[] = [[0.001, 0], ...points.slice(1)]
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      addSettings(db, {
+        BrushOpacityEffector: effector(0x10, [20], points),
+        BrushFlowEffector: effector(0x10, [15], missingStart),
+      })
+    })
+    const [brush] = await readSut(data, 'Large response')
+    expect(brush.detail?.opacityPressureCurve).toEqual(points.flatMap(([x, y]) => [100 * x, 100 * y]))
+    expect(brush.detail).not.toHaveProperty('densityPressureCurve')
+    expect(brush.importNotes).toEqual(['The brush density pressure curve could not be read.'])
+  })
+
+  it('falls back if reversing tilt collapses distinct inputs at floating-point precision', async () => {
+    const data = databaseFile((db) => {
+      settingsDatabase(db)
+      addSettings(db, {
+        BrushOpacityEffector: effector(0x20, [0, 20], [], [[0, 0], [Number.EPSILON / 8, 1], [1, 0]]),
+      })
+    })
+    const [brush] = await readSut(data, 'Nearly coincident response')
+    expect(brush.detail?.opacityTilt).toBe(80)
+    expect(brush.detail).not.toHaveProperty('opacityTiltCurve')
+    expect(brush.importNotes).toEqual(['The brush opacity tilt curve could not be read.'])
   })
 
   it('keeps a malformed curve from corrupting the remaining brush settings', async () => {
@@ -234,7 +281,7 @@ describe('Clip Studio Paint brush import', () => {
     const [brush] = await readSut(data, 'Damaged curve')
     expect(brush).toMatchObject({ size: 24.5, pressure: true, detail: { minSize: 35 },
       importNotes: ['The brush size pressure curve could not be read.'] })
-    expect(brush.detail?.pressureCurve).toEqual([0, 25, 50, 75, 100])
+    expect(brush.detail?.pressureCurve).toEqual([0, 0, 100, 100])
   })
 
   it.each([[175, 175, undefined], [250, 200, ['Some CSP tilt limits could not be reproduced.']]])(
@@ -247,28 +294,26 @@ describe('Clip Studio Paint brush import', () => {
       })
       const [brush] = await readSut(data, 'Opacity tilt')
       expect(brush.detail?.opacityTiltMax).toBe(expected)
-      expect(brush.detail?.opacityTiltCurve).toEqual([0, 25, 50, 75, 100])
+      expect(brush.detail?.opacityTiltCurve).toEqual([0, 0, 100, 100])
       expect(brush.detail).not.toHaveProperty('opacityTilt')
       expect(brush.importNotes).toEqual(notes)
     },
   )
 
-  it('recovers a tilt curve after a damaged pressure block and reports a lossy five-point reduction', async () => {
+  it('preserves all off-grid tilt handles after a damaged pressure block', async () => {
     const data = databaseFile((db) => {
       settingsDatabase(db)
-      const flow = effector(0x30, [5, 30], [[0, 0], [1, 1]], [[0, 0], [0.125, 1], [0.25, 0], [1, 0]])
+      const tilt: Point[] = [[0, 0], [0.125, 1], [0.25, 0], [0.375, 0.25], [0.9375, 0], [1, 0]]
+      const flow = effector(0x30, [5, 30], [[0, 0], [1, 1]], tilt)
       flow.writeDoubleBE(NaN, 64)
       addSettings(db, { BrushFlowEffector: flow })
     })
     const [brush] = await readSut(data, 'Damaged response')
     expect(brush.detail).toMatchObject({
-      densityPressure: 95, densityTilt: 70, densityTiltCurve: [0, 0, 0, 0, 0],
+      densityPressure: 95, densityTilt: 70, densityTiltCurve: [0, 0, 6.25, 0, 62.5, 25, 75, 0, 87.5, 100, 100, 0],
     })
     expect(brush.detail).not.toHaveProperty('densityPressureCurve')
-    expect(brush.importNotes).toEqual([
-      'The brush density pressure curve could not be read.',
-      'The CSP density tilt curve was sampled at five points.',
-    ])
+    expect(brush.importNotes).toEqual(['The brush density pressure curve could not be read.'])
   })
 
   it('passes the referenced material preview to the browser and saves its alpha', async () => {
