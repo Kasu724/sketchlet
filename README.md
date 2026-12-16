@@ -61,6 +61,10 @@ Select a layer to draw on it. New layers appear directly above the selection, up
 
 ### Brush presets
 
+With **Pen** or **Eraser** selected, choose **Sub Tool → New brush**, enter a name and click **Create**. Sketchlet selects a fresh round brush and opens **Sub Tool Detail**. Pens start at 6 px and erasers at 36 px, both with size controlled by pressure. Use **Duplicate** to start from an existing brush instead. Custom presets last for the current workspace session.
+
+**Hard eraser** and **Soft eraser** start with **Size by pressure** on. **Marker** starts with pressure controlling both size and opacity, with a maximum opacity of 55%.
+
 Select the checkerboard below the foreground and secondary colors, or press **C** on the canvas, to toggle **Transparent ink**. The current pen erases with its own tip, dynamics and texture. Choosing a color returns to painting. Your regular eraser keeps its own settings.
 
 Click the padlock beside the brush editor or choose **Lock brush settings** from a preset's menu to remember the current settings for this session. You can still experiment. Switching to a different preset or between pen and eraser restores the locked settings. Unlock before switching to keep your changes. A duplicate starts unlocked.

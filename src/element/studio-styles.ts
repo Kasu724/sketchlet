@@ -90,8 +90,8 @@ input[type=color]::-webkit-color-swatch { border:none }
 .list button { height:clamp(32px, 5cqh, 48px); display:block; border-radius:0; border-right-color:#292a2e; border-bottom-color:#292a2e;
   font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:1px 5px }
 .list img { display:block; width:100%; height:55%; object-fit:fill; pointer-events:none }
-.imports { color:#c8cbd2; padding:2px 8px; font-size:11px }
-.imports button { color:#dfeaff; padding:0 5px }
+.imports { flex-wrap:wrap; gap:2px; padding:2px 4px; font-size:11px }
+.imports button { color:#dfeaff; padding:0 3px; white-space:nowrap }
 [role=status]:not(:empty) { padding:5px 10px; background:#34373e; overflow-wrap:anywhere }
 .size-control { padding:5px 9px }
 .size-control input[type=range] { flex:1 }

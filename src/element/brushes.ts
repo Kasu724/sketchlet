@@ -1,4 +1,4 @@
-import type { BrushPreset, SketchletCanvas, Tool } from '../contract.js'
+import { sizes as toolSizes, type BrushPreset, type SketchletCanvas, type Tool } from '../contract.js'
 import { Renderer } from '../core/render.js'
 import { supportsPressure } from '../core/model.js'
 import { brushEditor, wrench } from './brush-editor.js'
@@ -84,9 +84,10 @@ export function brushPanels(host: SketchletCanvas) {
   const presets = {
     pen: [preset('G-pen', 6), preset('Turnip pen', 15, { hardness: 78, roundness: 78 }),
       preset('Calligraphy', 50, { angle: -30, roundness: 18, spacing: 1.8, pressure: false, stabilization: 4 }),
-      preset('Fine liner', 2, { pressure: false }), preset('Marker', 50, { roundness: 52, angle: 35, opacity: 55, pressure: false }),
+      preset('Fine liner', 2, { pressure: false }),
+      preset('Marker', 50, { roundness: 52, angle: 35, opacity: 55, detail: { opacityPressure: 100 } }),
       preset('Airbrush', 100, { hardness: 0, flow: 12, spacing: 8 })],
-    eraser: [preset('Hard eraser', 36, { pressure: false }), preset('Soft eraser', 80, { pressure: false, hardness: 0, flow: 32 })],
+    eraser: [preset('Hard eraser', 36), preset('Soft eraser', 80, { hardness: 0, flow: 32 })],
   }
   const chosen = { pen: presets.pen[0], eraser: presets.eraser[0] }
   const original = new WeakMap<BrushPreset, BrushPreset>()
@@ -96,7 +97,8 @@ export function brushPanels(host: SketchletCanvas) {
   const content = document.createElement('div')
   content.className = 'presets'
   content.innerHTML = `<div class="list"></div><div class="imports">
-    <button title="Import Photoshop ABR or Clip Studio Paint SUT">＋ Import brush</button>
+    <button type="button" class="new-preset" aria-expanded="false"><span aria-hidden="true">＋</span> New brush</button>
+    <button type="button" class="import-preset" title="Import Photoshop ABR or Clip Studio Paint SUT">Import brush</button>
     <input type="file" accept=".abr,.sut" hidden>
     <div class="preset-actions">
       <button class="lock-preset" type="button" aria-label="Lock brush settings"
@@ -126,7 +128,8 @@ export function brushPanels(host: SketchletCanvas) {
   const list = content.querySelector<HTMLElement>('.list')!
   const status = content.querySelector<HTMLElement>('[role=status]')!
   const file = content.querySelector<HTMLInputElement>('input[type=file]')!
-  const importButton = content.querySelector('button')!
+  const newButton = content.querySelector<HTMLButtonElement>('.new-preset')!
+  const importButton = content.querySelector<HTMLButtonElement>('.import-preset')!
   const lockButton = content.querySelector<HTMLButtonElement>('.lock-preset')!
   const popup = content.querySelector<HTMLElement>('.preset-popup')!
   const nativePopover = typeof popup.showPopover === 'function' && typeof popup.hidePopover === 'function'
@@ -219,12 +222,12 @@ export function brushPanels(host: SketchletCanvas) {
       if (host.disabled) return
       event.preventDefault()
       const point = event.clientX || event.clientY ? event : undefined
-      openMenu(tool, item, button, point)
+      openPopup(tool, button, item, point)
     }
     button.onkeydown = event => {
       if (host.disabled || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return
       event.preventDefault()
-      openMenu(tool, item, button)
+      openPopup(tool, button, item)
     }
     buttons.set(item, button)
     return button
@@ -235,7 +238,7 @@ export function brushPanels(host: SketchletCanvas) {
     button.lastChild!.textContent = item.name
   }
 
-  let target: { tool: Tool; item: BrushPreset; button: HTMLButtonElement; x: number; y: number } | undefined
+  let target: { tool: Tool; item?: BrushPreset; button: HTMLButtonElement; x: number; y: number } | undefined
   let outside: AbortController | undefined
 
   function cancel() {
@@ -259,21 +262,25 @@ export function brushPanels(host: SketchletCanvas) {
     popup.style.top = `${Math.max(8, Math.min(y, clientHeight - popup.offsetHeight - 8))}px`
   }
 
-  function openMenu(tool: Tool, item: BrushPreset, button: HTMLButtonElement, point?: MouseEvent) {
-    if (!button.isConnected) return
+  newButton.onclick = () => openPopup(host.tool, newButton)
+
+  function openPopup(tool: Tool, button: HTMLButtonElement, item?: BrushPreset, point?: MouseEvent) {
+    if (host.disabled || !button.isConnected) return
     cancel()
     const rect = button.getBoundingClientRect()
-    target = { tool, item, button, x: point?.clientX ?? rect.left, y: point?.clientY ?? rect.bottom }
-    menuLock.textContent = locked.has(item) ? 'Unlock brush settings' : 'Lock brush settings'
-    remove.setAttribute('aria-disabled', String(presets[tool].length === 1))
+    target = { tool, button, ...(item && { item }), x: point?.clientX ?? rect.left, y: point?.clientY ?? rect.bottom }
     form.hidden = true
     menu.hidden = false
     if (!nativePopover) host.shadowRoot!.append(popup)
     popup.hidden = false
     if (nativePopover) popup.showPopover()
     button.setAttribute('aria-expanded', 'true')
-    position(target.x, target.y)
-    duplicate.focus()
+    if (item) {
+      menuLock.textContent = locked.has(item) ? 'Unlock brush settings' : 'Lock brush settings'
+      remove.setAttribute('aria-disabled', String(presets[tool].length === 1))
+      position(target.x, target.y)
+      duplicate.focus()
+    } else showNameForm()
     outside = new AbortController()
     // WebKit can clear focus on mousedown before the menu button's click.
     // Dismiss on an actual outside target, not a transient loss of focus.
@@ -303,14 +310,18 @@ export function brushPanels(host: SketchletCanvas) {
     return presets[tool].some(item => item !== except && item.name.toLowerCase() === name.toLowerCase())
   }
 
+  function unusedName(tool: Tool, base: string) {
+    let name = base
+    for (let n = 2; hasName(tool, name); n++) name = `${base} ${n}`
+    return name
+  }
+
   duplicate.onclick = () => {
-    if (!target || host.disabled) return
+    if (!target?.item || host.disabled) return
     const { tool, item, button } = target
     const copy = copyPreset(item)
     editor.duplicate(item, copy)
-    const base = `${item.name} copy`
-    copy.name = base
-    for (let n = 2; hasName(tool, copy.name); n++) copy.name = `${base} ${n}`
+    copy.name = unusedName(tool, `${item.name} copy`)
     presets[tool].splice(presets[tool].indexOf(item) + 1, 0, copy)
     const choice = createChoice(tool, copy)
     button.after(choice)
@@ -319,9 +330,13 @@ export function brushPanels(host: SketchletCanvas) {
     choice.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
-  rename.onclick = () => {
+  rename.onclick = showNameForm
+  function showNameForm() {
     if (!target || host.disabled) return
-    nameInput.value = target.item.name
+    const { tool, item } = target
+    form.setAttribute('aria-label', item ? 'Rename preset' : 'New brush')
+    form.querySelector('button[type=submit]')!.textContent = item ? 'Save' : 'Create'
+    nameInput.value = item?.name ?? unusedName(tool, tool === 'pen' ? 'Custom brush' : 'Custom eraser')
     nameInput.removeAttribute('aria-invalid')
     error.textContent = ''
     menu.hidden = true
@@ -342,6 +357,17 @@ export function brushPanels(host: SketchletCanvas) {
       nameInput.focus()
       return
     }
+    if (!item) {
+      const brush = preset(name, toolSizes[tool].initial)
+      presets[tool].push(brush)
+      const choice = createChoice(tool, brush)
+      list.append(choice)
+      choose(tool, brush)
+      closeAndFocus(choice)
+      choice.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      editor.open()
+      return
+    }
     item.name = name
     showName(item, button)
     if (item === current()) setSize(item.size)
@@ -349,7 +375,7 @@ export function brushPanels(host: SketchletCanvas) {
   }
 
   remove.onclick = () => {
-    if (!target || host.disabled) return
+    if (!target?.item || host.disabled) return
     const { tool, item, button } = target
     const items = presets[tool]
     if (items.length === 1) return
@@ -363,13 +389,13 @@ export function brushPanels(host: SketchletCanvas) {
   }
 
   reset.onclick = () => {
-    if (!target || host.disabled) return
+    if (!target?.item || host.disabled) return
     resetBrush(target.item)
     closeAndFocus()
   }
 
   menuLock.onclick = () => {
-    if (!target || host.disabled) return
+    if (!target?.item || host.disabled) return
     toggleLock(target.item)
     closeAndFocus()
   }
