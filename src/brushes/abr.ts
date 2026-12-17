@@ -319,11 +319,19 @@ function fromDescriptor(entry: DescriptorValue, samples: Map<string, BrushBitmap
   const tools = objectOf(fields.get('toolOptions'))?.fields
   settings.opacity = numberOf(tools?.get('Opct') ?? fields.get('Opct'), settings.opacity, 1, 100)
   settings.flow = numberOf(tools?.get('flow') ?? fields.get('flow'), settings.flow, 1, 100)
-  settings.pressure = tools?.get('usePressureOverridesSize') === true
-    || tools?.get('usePressureOverridesOpacity') === true
-    || usesPenPressure(tools?.get('szVr')) || usesPenPressure(tools?.get('opVr')) || usesPenPressure(tools?.get('prVr'))
-    || (fields.get('useTipDynamics') === true && usesPenPressure(fields.get('szVr')))
-    || (fields.get('usePaintDynamics') === true && (usesPenPressure(fields.get('opVr')) || usesPenPressure(fields.get('prVr'))))
+  const tipDynamics = fields.get('useTipDynamics') === true
+  const paintDynamics = fields.get('usePaintDynamics') === true
+  settings.pressure = tools?.get('usePressureOverridesSize') === true ||
+    usesPenPressure(tools?.get('szVr')) || (tipDynamics && usesPenPressure(fields.get('szVr')))
+  const opacityPressure = tools?.get('usePressureOverridesOpacity') === true ||
+    usesPenPressure(tools?.get('opVr')) || (paintDynamics && usesPenPressure(fields.get('opVr')))
+  const flowPressure = usesPenPressure(tools?.get('prVr')) || (paintDynamics && usesPenPressure(fields.get('prVr')))
+  if (opacityPressure || flowPressure) {
+    settings.detail = {
+      ...(opacityPressure && { opacityPressure: 100 }),
+      ...(flowPressure && { densityPressure: 100 }),
+    }
+  }
   return settings
 }
 

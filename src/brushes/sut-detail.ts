@@ -2,7 +2,7 @@ import { detailDefaults, type BrushDetail } from '../contract.js'
 import { maxCurvePoints } from '../core/curves.js'
 
 export type SutValue = number | string | Uint8Array | null
-export type SutRow = ReadonlyMap<string, SutValue>
+type SutRow = ReadonlyMap<string, SutValue>
 
 // Layout and field meanings observed in exported sub tools:
 // https://github.com/CanderFlower/brush-bridge/blob/main/docs/formats/csp.md

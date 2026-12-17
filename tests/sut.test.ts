@@ -331,11 +331,19 @@ describe('Clip Studio Paint brush import', () => {
     expect(brush.importNotes).toEqual(['The brush density pressure curve could not be read.'])
   })
 
-  it('passes the referenced material preview to the browser and saves its alpha', async () => {
+  it.each([
+    { dynamic: false, angle: -150, width: 2, height: 1 },
+    { dynamic: true, angle: 120, width: 1, height: 2 },
+  ])('saves the material tip alpha with thickness dynamics $dynamic', async ({ dynamic, angle, width, height }) => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGMQ0Qj4zwAEAAicAYyDuaz9AAAAAElFTkSuQmCC', 'base64')
     const data = databaseFile((db) => {
       settingsDatabase(db)
       useMaterial(db)
+      db.exec('ALTER TABLE Variant ADD COLUMN BrushThicknessEffector BLOB')
+      db.exec('UPDATE Variant SET BrushThickness = 100, BrushVerticalThicknes = 0 WHERE VariantID = 2')
+      if (dynamic) {
+        db.prepare('UPDATE Variant SET BrushThicknessEffector = ? WHERE VariantID = 2').run(effector(0x10, [50]))
+      }
       db.exec('CREATE TABLE MaterialFile (OriginalPath TEXT, FileData BLOB)')
       db.prepare('INSERT INTO MaterialFile VALUES (?, ?)').run('unrelated texture', new Uint8Array([1, 2, 3]))
       db.prepare('INSERT INTO MaterialFile VALUES (?, ?)').run(materialPath, thumbnailArchive(png))
@@ -354,7 +362,7 @@ describe('Clip Studio Paint brush import', () => {
       }),
     })
 
-    await expect(readSut(data, 'Sampled brush')).resolves.toMatchObject([{ tip: { width: 2, height: 1, alpha: '/wA=' } }])
+    await expect(readSut(data, 'Sampled brush')).resolves.toMatchObject([{ angle, tip: { width, height, alpha: '/wA=' } }])
     expect(decode).toHaveBeenCalledOnce()
     const [imageFile, options] = decode.mock.calls[0]
     expect(imageFile).toBeInstanceOf(Blob)

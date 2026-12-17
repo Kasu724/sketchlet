@@ -133,6 +133,30 @@ describe('Photoshop ABR import', () => {
     expect(preset.tip).toEqual({ width: 256, height: 1, alpha: btoa(String.fromCharCode(...new Uint8Array(256).fill(128))) })
   })
 
+  it('imports size, opacity and flow pressure independently', async () => {
+    const controlled = descriptor('brVr', [['bVTy', 'long', u32(2)]])
+    const shape: Field = ['Brsh', 'Objc', descriptor('computedBrush', [])]
+    const data = Uint8Array.from([
+      ...u16(6), ...u16(1), ...descriptorSection([
+        descriptor('brushPreset', [shape, ['useTipDynamics', 'bool', [1]], ['szVr', 'Objc', controlled]]),
+        descriptor('brushPreset', [shape, ['usePaintDynamics', 'bool', [1]], ['opVr', 'Objc', controlled]]),
+        descriptor('brushPreset', [shape, ['usePaintDynamics', 'bool', [1]], ['prVr', 'Objc', controlled]]),
+        descriptor('brushPreset', [shape, ['toolOptions', 'Objc', descriptor('null', [
+          ['usePressureOverridesOpacity', 'bool', [1]],
+          ['prVr', 'Objc', controlled],
+        ])]]),
+        descriptor('brushPreset', [shape, ['usePaintDynamics', 'bool', [0]], ['opVr', 'Objc', controlled]]),
+      ]),
+    ])
+    expect((await readAbr(data, 'Dynamics')).map(({ pressure, detail }) => [pressure, detail])).toEqual([
+      [true, undefined],
+      [false, { opacityPressure: 100 }],
+      [false, { densityPressure: 100 }],
+      [false, { opacityPressure: 100, densityPressure: 100 }],
+      [false, undefined],
+    ])
+  })
+
   it('falls back to available tips when a metadata value uses an unsupported encoding', async () => {
     const data = Uint8Array.from([
       ...u16(6), ...u16(1),

@@ -43,21 +43,25 @@ function hasSignature(bytes: Uint8Array, signature: number[]): boolean {
 class Cursor {
   constructor(readonly bytes: Uint8Array, public offset = 0) {}
 
-  take(length: number): Uint8Array {
+  skip(length: number): number {
     if (!Number.isSafeInteger(length) || length < 0 || this.offset + length > this.bytes.length) invalid()
     const start = this.offset
     this.offset += length
-    return this.bytes.subarray(start, this.offset)
+    return start
+  }
+
+  take(length: number): Uint8Array {
+    return this.bytes.subarray(this.skip(length), this.offset)
   }
 
   varint(): number {
     let value = 0
     for (let i = 0; i < 8; i++) {
-      const byte = this.take(1)[0]
+      const byte = this.bytes[this.skip(1)]
       value = value * 128 + (byte & 0x7f)
       if (byte < 128) return value
     }
-    return value * 256 + this.take(1)[0]
+    return value * 256 + this.bytes[this.skip(1)]
   }
 }
 
@@ -211,8 +215,12 @@ class SutDatabase {
         while (fields.offset < headerLength) {
           if (values.length >= 2048) invalid()
           const type = fields.varint()
-          const bytes = record.take(serialLength(type))
-          values.push(select(values.length) ? serialValue(type, bytes, this.decoder) : null)
+          const length = serialLength(type)
+          if (select(values.length)) values.push(serialValue(type, record.take(length), this.decoder))
+          else {
+            record.skip(length)
+            values.push(null)
+          }
         }
         if (record.offset !== payload.length) invalid()
         yield { id, values }
@@ -375,6 +383,15 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
   let remainingDecodes = materialDecodeLimit
   let remainingPixels = materialPixelLimit
   const decoded = new Map<string, BrushTip | Error>()
+  const rotatedTips = new WeakMap<BrushTip, BrushTip>()
+  function rotateTip(tip: BrushTip): BrushTip {
+    let result = rotatedTips.get(tip)
+    if (!result) {
+      result = quarterTurn(tip)
+      rotatedTips.set(tip, result)
+    }
+    return result
+  }
   function reserveMaterial(pixels: number): void {
     if (!remainingDecodes || remainingPixels < pixels) throw new MaterialLimit()
     remainingDecodes--
@@ -437,13 +454,7 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
     if (!variant || !Number.isFinite(numeric(variant, 'brushsize', NaN))) continue
     if (brushes.length === presetLimit) throw new Error('This Clip Studio Paint file contains too many brush presets.')
     const autoInterval = numeric(variant, 'brushautointervaltype', 0)
-    // Sketchlet scales tip height. CSP's horizontal thickness scales width
-    // instead, so exchange axes before applying the stored rotation.
     const thickness = numeric(variant, 'brushthickness', 100)
-    const horizontal = numeric(variant, 'brushverticalthicknes', 1) === 0 &&
-      (thickness !== 100 || variant.has('brushthicknesseffector'))
-    const sprayAngle = numeric(variant, 'brushusespray', 0) ? numeric(variant, 'brushrotationinspray', 0) : 0
-    const rotation = signedAngle(numeric(variant, 'brushrotation', 0)) - (horizontal ? 90 : 0) + signedAngle(sprayAngle)
     // CSP can store physical size units without a canvas resolution. Use its default 350 dpi.
     const unit = numeric(variant, 'brushsizeunit', 0)
     const sourceSize = Math.max(0.7, pixels(numeric(variant, 'brushsize', 6), unit))
@@ -452,6 +463,12 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
     if (unit) notes.add('Physical brush size was converted at 350 dpi.')
     if (autoInterval) notes.add('Automatic CSP brush spacing is approximated.')
     const { detail, pressureSensitive, stabilization } = readSutDetail(variant, sourceSize, notes)
+    // Sketchlet scales tip height. CSP scales width for horizontal thickness.
+    // Exchange axes only when the imported brush actually scales thickness.
+    const horizontal = numeric(variant, 'brushverticalthicknes', 1) === 0 &&
+      (thickness !== 100 || !!detail.thicknessPressure)
+    const sprayAngle = detail.spray ? numeric(variant, 'brushrotationinspray', 0) : 0
+    const rotation = signedAngle(numeric(variant, 'brushrotation', 0)) - (horizontal ? 90 : 0) + signedAngle(sprayAngle)
     // Dense automatic intervals must overlap along the narrow axis too.
     // A 10% gap on the long axis leaves visible teeth on an 18% nib.
     // Close, line-following tips need several impressions across each
@@ -477,8 +494,8 @@ export async function readSut(data: Uint8Array, name: string): Promise<BrushPres
       if (!paths.length) throw new Error('This Clip Studio Paint brush has an unsupported tip reference.')
       const { tips: [tip, ...extraTips], unavailable, limited, failure } = await readMaterials(paths, tipLimit)
       if (tip) {
-        brush.tip = horizontal ? quarterTurn(tip) : tip
-        if (extraTips.length) brush.extraTips = horizontal ? extraTips.map(quarterTurn) : extraTips
+        brush.tip = horizontal ? rotateTip(tip) : tip
+        if (extraTips.length) brush.extraTips = horizontal ? extraTips.map(rotateTip) : extraTips
         detail.shape = 'material'
         notes.add(extraTips.length ? 'The brush tips use their embedded previews.' : 'The brush tip uses its embedded preview.')
       } else if (limited) {
