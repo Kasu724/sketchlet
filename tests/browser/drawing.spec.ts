@@ -14,7 +14,8 @@ async function drawLine(page: Page) {
   const y = box.y + box.height / 2
   await page.mouse.move(box.x + box.width / 4, y)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width * 0.75, y, { steps: 10 })
+  // An odd step count keeps the center pixel inside a segment, clear of antialiased joins.
+  await page.mouse.move(box.x + box.width * 0.75, y, { steps: 9 })
   await page.mouse.up()
 }
 

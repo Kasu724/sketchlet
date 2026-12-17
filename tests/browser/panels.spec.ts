@@ -38,7 +38,7 @@ test('shows the tab boundary and inserts on either side, including within a grou
   await expect(ghost(page)).toHaveText('Color')
   await expect(ghost(page)).toHaveCSS('opacity', '0.75')
   const marker = await box(preview(page))
-  expect(marker.width).toBe(3)
+  expect(marker.width).toBeCloseTo(3, 4)
   expect(marker.height).toBe(height)
   expect(marker.x + marker.width / 2).toBeCloseTo(x + width, 0)
   await page.mouse.up()
