@@ -9,3 +9,11 @@
 /playwright-report/
 /*.tgz
 /.local/
+/coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example

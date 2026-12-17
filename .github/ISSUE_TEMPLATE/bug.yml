@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a problem with Sketchlet Studio, a brush import, or an embed.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. For security problems, follow the [security policy](https://github.com/Kasu724/sketchlet/blob/main/SECURITY.md).
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe what you saw and what you expected to see.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Start from a blank drawing or a small embed if possible. For a saved drawing issue, say when it appears, such as during undo, reload, or export.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and evidence
+      description: Include the Sketchlet version or commit, browser and operating system, and whether you used the playground or an embed. For brush issues, include the preset or file format, relevant settings, and input device, including stylus model if relevant.
+      placeholder: Share a screenshot, console error, or small synthetic drawing or brush if it helps. Share only files you have permission to publish and remove private information.
