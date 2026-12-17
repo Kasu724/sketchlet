@@ -16,8 +16,8 @@ export async function exportDocumentPng(
   const { skipEmpty = false } = options
   if (typeof skipEmpty !== 'boolean') throw new TypeError('Sketchlet PNG skipEmpty must be a boolean')
 
-  const { stack, penCount } = readDocument(value)
-  if (skipEmpty && penCount === 0) return null
+  const { stack } = readDocument(value)
+  if (skipEmpty && stack.empty) return null
   return renderPng(document, stack, undefined, output, skipEmpty)
 }
 

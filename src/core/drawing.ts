@@ -406,11 +406,11 @@ export class Drawing {
   }
 
   loadDocument(value: unknown): void {
-    const { operations, sampleCount, stack, brushCount, fillCount, areaCount, advancedCount, tips } = readDocument(value)
+    const { operations, sampleCount, stack, regionCount, brushCount, fillCount, areaCount, advancedCount, tips } = readDocument(value)
     this.#redoStack.length = 0
     this.select()
     this.#transform = undefined
-    this.#regionCount = operations.filter(op => op.type === 'region' || (op.type === 'stroke' && op.clip)).length
+    this.#regionCount = regionCount
     this.#operations = operations
     this.#sampleCount = sampleCount
     this.#stack = stack

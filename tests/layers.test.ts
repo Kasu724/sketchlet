@@ -116,6 +116,23 @@ test('a multi-row move is atomic, ignores unchanged positions and preserves pain
   expect(order()).toEqual([0, 2, 3, 4, 1, 5])
 })
 
+test('undoing the first layer edit produces a reloadable single-layer history', () => {
+  const d = create()
+  d.loadDocument({ version: 6, ...surface, activeLayer: 2, operations: [
+    { type: 'stroke', ...pen, layer: 1, samples: [[.5, .5, .5]] },
+    { type: 'clear', layer: 1 },
+    { type: 'fill', layer: 1, color: '#112233', opacity: 90, runs: [0, 8, 255] },
+    { type: 'layer', id: 1, action: 'add' },
+  ] })
+  for (const version of [4, 1, 1]) {
+    expect(d.undo()).toBe(true)
+    const saved = d.getDocument()
+    expect(saved.version).toBe(version)
+    d.loadDocument(saved)
+    expect(d.getDocument()).toEqual(saved)
+  }
+})
+
 test('invalid layer histories fail atomically and live layers are bounded', () => {
   const d = create()
   const add = { type: 'layer', id: 1, action: 'add' } as const

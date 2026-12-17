@@ -234,6 +234,18 @@ test('rolls back tip budget reservations across failed starts and frees all mask
   expect(drawing.begin(overflowing, center)).toBe(true)
 })
 
+test('tip reuse distinguishes masks with the same bytes but different dimensions', () => {
+  const drawing = new Drawing(canvas())
+  const wide = { width: 2, height: 1, alpha: '/wA=' }
+  const tall = { width: 1, height: 2, alpha: wide.alpha }
+  const brush = { ...solid, tip: wide, extraTips: [tall, { ...wide }] }
+  expect(drawing.begin({ ...pen, brush }, center)).toBe(true)
+  drawing.finish()
+  drawing.loadDocument(drawing.getDocument())
+  expect(drawing.getDocument().tips).toEqual([wide, tall])
+  expect(firstStroke(drawing).brush).toMatchObject({ tip: 0, extraTips: [1, 0] })
+})
+
 test('validates ordered extra tips and shares their mask indices across brush roles', () => {
   const drawing = new Drawing(canvas())
   const primary = { width: 1, height: 1, alpha: '/w==' }

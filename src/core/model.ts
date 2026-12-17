@@ -8,8 +8,13 @@ import type { LayerChange } from '../contract.js'
 const maxTipBytes = 4 * 1024 * 1024
 const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
-function maskKey(tip: BrushTip) {
-  return tip.width + ':' + tip.alpha
+// A validated mask's width and byte count determine its height. Index by
+// width first so repeated tips reuse the alpha string without concatenating it.
+class TipMap<T> {
+  readonly #widths: Map<string, T>[] = []
+  forWidth(width: number) {
+    return this.#widths[width] ??= new Map<string, T>()
+  }
 }
 
 const tipFields = ['tip', 'textureTip', 'dualTip'] as const
@@ -20,7 +25,7 @@ function brushMasks(brush: BrushSettings): (BrushTip | undefined)[] {
 }
 
 export class TipBudget {
-  readonly #masks = new Map<string, { alpha: string, count: number }>()
+  readonly #masks = new TipMap<{ alpha: string, count: number }>()
   #bytes = 0
 
   addBrush(brush: BrushSettings | undefined): boolean {
@@ -40,7 +45,8 @@ export class TipBudget {
 
   #add(tip: BrushTip | undefined): boolean {
     if (!tip) return true
-    const existing = this.#masks.get(maskKey(tip))
+    const masks = this.#masks.forWidth(tip.width)
+    const existing = masks.get(tip.alpha)
     if (existing) {
       // Retain one copy even when the document supplied separate strings for every stroke.
       tip.alpha = existing.alpha
@@ -49,17 +55,18 @@ export class TipBudget {
     }
     const bytes = tip.width * tip.height
     if (this.#bytes + bytes > maxTipBytes) return false
-    this.#masks.set(maskKey(tip), { alpha: tip.alpha, count: 1 })
+    masks.set(tip.alpha, { alpha: tip.alpha, count: 1 })
     this.#bytes += bytes
     return true
   }
 
   #delete(tip: BrushTip | undefined): void {
     if (!tip) return
-    const mask = this.#masks.get(maskKey(tip))
+    const masks = this.#masks.forWidth(tip.width)
+    const mask = masks.get(tip.alpha)
     if (!mask) return
     if (mask.count === 1) {
-      this.#masks.delete(maskKey(tip))
+      masks.delete(tip.alpha)
       this.#bytes -= tip.width * tip.height
     } else {
       mask.count--
@@ -291,7 +298,7 @@ export function readDocument(value: unknown): {
   stack: LayerStack
   operations: PackedOperation[]
   sampleCount: number
-  penCount: number
+  regionCount: number
   brushCount: number
   fillCount: number
   areaCount: number
@@ -329,7 +336,7 @@ export function readDocument(value: unknown): {
   // Unmarked histories predate Paper. Preserve their layer indices on replay.
   const stack = new LayerStack(value.paper ?? count === 0)
   let sampleCount = 0
-  let penCount = 0
+  let regionCount = 0
   let brushCount = 0
   let fillCount = 0
   let areaCount = 0
@@ -346,6 +353,7 @@ export function readDocument(value: unknown): {
         const runs = readRuns(entry.runs, maxSamples - sampleCount)
         operations.push({ type: 'region', action, runs, ...(action === 'transform' && { quad: readQuad(quad) }) })
         sampleCount += runs.length / 3
+        regionCount++
         break
       }
       case 'layer':
@@ -361,6 +369,7 @@ export function readDocument(value: unknown): {
           if (value.version < 7) throw new TypeError('Selection clipping requires Sketchlet version 7')
           stroke.clip = readRuns(entry.clip, maxSamples - sampleCount - stroke.used / 3)
           sampleCount += stroke.clip.length / 3
+          regionCount++
         }
         if (hasAdvancedStroke(stroke)) {
           if (value.version < 5) throw new TypeError('Advanced strokes require a Sketchlet version 5 document')
@@ -376,7 +385,6 @@ export function readDocument(value: unknown): {
         if (!tips.addBrush(stroke.brush)) throw new RangeError('Sketchlet document exceeds the brush tip data limit')
         operations.push(stroke)
         sampleCount += stroke.used / 3
-        if (stroke.tool === 'pen') penCount++
         break
       }
       case 'fill': {
@@ -385,12 +393,10 @@ export function readDocument(value: unknown): {
         operations.push(area)
         sampleCount += area.runs.length / 3
         areaCount++
-        penCount++
         break
       }
       case 'clear':
         operations.push({ type: 'clear' })
-        penCount = 0
         break
       default:
         throw new TypeError('Invalid Sketchlet operation')
@@ -398,7 +404,9 @@ export function readDocument(value: unknown): {
     const operation = operations[index]
     if (entry.layer !== undefined) {
       if (operation.type === 'layer' || value.version < 6 || typeof entry.layer !== 'number') throw new TypeError('Invalid Sketchlet layer reference')
-      operation.layer = entry.layer
+      // Undo can return to a pre-layer document version, where explicit layer
+      // references are invalid. Layer 1 is already the implicit target.
+      if (entry.layer !== 1) operation.layer = entry.layer
     }
     if (!stack.apply(operation)) throw new TypeError('Invalid Sketchlet layer history')
   }
@@ -407,27 +415,26 @@ export function readDocument(value: unknown): {
   if (value.version === 3 && !fillCount) throw new TypeError('Sketchlet version 3 requires a filled path')
   if (value.version === 4 && !areaCount) throw new TypeError('Sketchlet version 4 requires an area fill')
   if (value.version === 5 && !advancedCount) throw new TypeError('Sketchlet version 5 requires an advanced brush stroke')
-  if (value.version === 7 && !operations.some(op => op.type === 'region' || (op.type === 'stroke' && op.clip))) {
+  if (value.version === 7 && !regionCount) {
     throw new TypeError('Sketchlet version 7 requires a selection edit')
   }
   if (value.version === 6 || (value.version === 7 && (stack.edited || value.activeLayer !== undefined))) {
     if ((!stack.edited && value.activeLayer !== 0) || typeof value.activeLayer !== 'number' || !stack.marks.has(value.activeLayer)) throw new TypeError('Invalid active Sketchlet layer')
     stack.active = value.activeLayer
-    penCount = Number(!stack.empty)
   }
-  return { operations, sampleCount, penCount, brushCount, fillCount, areaCount, advancedCount, tips, stack }
+  return { operations, sampleCount, regionCount, brushCount, fillCount, areaCount, advancedCount, tips, stack }
 }
 
 export class TipTable {
   readonly tips: BrushTip[] = []
-  readonly #indices = new Map<string, number>()
+  readonly #indices = new TipMap<number>()
 
   index(tip: BrushTip) {
-    const key = maskKey(tip)
-    const previous = this.#indices.get(key)
+    const indices = this.#indices.forWidth(tip.width)
+    const previous = indices.get(tip.alpha)
     if (previous !== undefined) return previous
     const index = this.tips.push({ ...tip }) - 1
-    this.#indices.set(key, index)
+    indices.set(tip.alpha, index)
     return index
   }
 }

@@ -127,6 +127,6 @@ export class LayerStack {
   }
 }
 
-export function erases(op: Paint) {
+function erases(op: Paint) {
   return op.type === 'stroke' && (op.tool === 'eraser' || op.brush?.detail?.blend === 'destination-out')
 }
