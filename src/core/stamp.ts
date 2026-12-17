@@ -170,20 +170,20 @@ export class Stamp {
       context.save()
       context.globalAlpha = clamp(alpha)
       context.fillStyle = color
+      // Keep the path local to the dab. Chromium can rasterize a rotated
+      // ellipse at sheet coordinates differently across canvas flushes.
+      context.translate(x, y)
+      if (angle) context.rotate(angle)
       context.beginPath()
       if (this.#vector === 'round') {
-        context.ellipse(x, y, width / 2, height / 2, angle, 0, 2 * Math.PI)
-      } else {
-        context.translate(x, y)
-        if (angle) context.rotate(angle)
-        if (this.#vector === 'diamond') {
-          context.moveTo(0, -height / 2)
-          context.lineTo(width / 2, 0)
-          context.lineTo(0, height / 2)
-          context.lineTo(-width / 2, 0)
-          context.closePath()
-        } else context.rect(-width / 2, -height / 2, width, height)
-      }
+        context.ellipse(0, 0, width / 2, height / 2, 0, 0, 2 * Math.PI)
+      } else if (this.#vector === 'diamond') {
+        context.moveTo(0, -height / 2)
+        context.lineTo(width / 2, 0)
+        context.lineTo(0, height / 2)
+        context.lineTo(-width / 2, 0)
+        context.closePath()
+      } else context.rect(-width / 2, -height / 2, width, height)
       context.fill()
       context.restore()
       return

@@ -33,6 +33,9 @@ test('an imported directional nib turns the live cursor and replays taps and str
   expect(await ratio()).toBeCloseTo(.6, 1)
   await page.mouse.move(cx, cy + 50)
   expect(await ratio()).toBeCloseTo(1 / .6, 1)
+  // Seed 9 exposes edge differences when Chromium rasterizes the rotated tips
+  // incrementally during drawing and in a single batch on document load.
+  await page.evaluate(() => { Math.random = () => 9 / 2 ** 32 })
   await page.mouse.click(cx, cy)
   await page.mouse.move(x + width * .25, y + height * .25)
   await page.mouse.down()
@@ -42,9 +45,12 @@ test('an imported directional nib turns the live cursor and replays taps and str
     const canvas = el.shadowRoot!.querySelector('canvas')!
     const ctx = canvas.getContext('2d')!
     const alpha = [.25, .5].map(x => ctx.getImageData(canvas.width * x, canvas.height / 2, 1, 1).data[3])
-    const pixels = canvas.toDataURL()
-    el.loadDocument(el.getDocument())
-    return { alpha, same: pixels === canvas.toDataURL() }
+    const pixels = () => ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    const live = pixels()
+    const snapshot = el.getDocument()
+    el.loadDocument(snapshot)
+    const replay = pixels()
+    return { alpha, same: live.every((value, i) => value === replay[i]) }
   })
   expect(result).toEqual({ alpha: [255, 255], same: true })
 })
