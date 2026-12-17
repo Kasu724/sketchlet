@@ -1,7 +1,7 @@
 import { collapsePane, paneBar, paneBarStyles } from './pane-bar.js'
 
 type Side = 'left' | 'right'
-export interface Panel { label: string; content: HTMLElement }
+interface Panel { label: string; content: HTMLElement }
 interface Group { frame: HTMLElement; list: HTMLElement; panels: Panel[]; active: Panel }
 type Drop = { group: Group; index: number } | { group: Group; position: 'before' | 'after' } |
   { side: Side } | { rect: DOMRect }

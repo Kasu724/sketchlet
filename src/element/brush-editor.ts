@@ -412,6 +412,10 @@ export function brushEditor(host: SketchletCanvas, quick: HTMLElement, current: 
   }
   function open() {
     if (host.disabled) return
+    if (!win.hidden) {
+      win.focus({ preventScroll: true })
+      return
+    }
     returnTo = host.shadowRoot!.activeElement as HTMLElement | null
     win.hidden = false
     win.setAttribute('open', '')

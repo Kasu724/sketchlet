@@ -124,7 +124,7 @@ export const sections: Section[] = [
     range('edgeDarkness', 'Darkness', 'Darken the pigment around the edge.'),
     range('edgeBlur', 'Blurring width', 'Soften the transition from the edge to the interior.'),
   ] },
-  { name: 'Erase', fields: [], note: 'Sketchlet has one raster surface. Erasers remove alpha from that surface. Vector intersections and multi-layer erasing require a layered vector document.' },
+  { name: 'Erase', fields: [], note: 'Erasers remove ink from the active drawing layer. Locked layers and layers with transparent pixels locked cannot be erased.' },
   { name: 'Correction', fields: [
     check('sharp', 'Sharp angles', 'Keep corners when smoothing the input path.'),
     range('stabilization', 'Stabilization', 'Filter small movements as you draw. Higher settings add more lag.'),

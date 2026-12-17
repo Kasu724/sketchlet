@@ -49,6 +49,7 @@ export function colorPanel(host: SketchletCanvas) {
   const useColor = () => ink.setAttribute('aria-pressed', 'false')
   const toggle = () => { ink.setAttribute('aria-pressed', String(!transparent())); sync() }
   let editing: HTMLInputElement | undefined
+  let editingHex = false
   let h = 0, s = 0, v = 0, last = '', secondary = '#ffffff'
 
   function sync() {
@@ -72,7 +73,9 @@ export function colorPanel(host: SketchletCanvas) {
     square.title = 'Saturation ' + Math.round(s * 100) + '%, brightness ' + Math.round(v * 100) + '%'
     pointer.style.left = s * 100 + '%'
     pointer.style.top = (1 - v) * 100 + '%'
-    input.value = hex.value = color
+    input.value = color
+    if (host.disabled || !hex.matches(':focus')) editingHex = false
+    if (!editingHex) hex.value = color
     if (host.disabled || !editing?.matches(':focus')) editing = undefined
     channels.forEach((field, index) => {
       const value = String(values[index])
@@ -120,12 +123,23 @@ export function colorPanel(host: SketchletCanvas) {
   }
   input.oninput = () => { host.color = input.value }
   back.onclick = swap
-  hex.onchange = () => {
+  hex.oninput = () => { editingHex = true }
+  hex.onblur = () => {
+    if (!editingHex) return
+    editingHex = false
     const value = hex.value.replace(/^#/, '')
-    if (/^[a-f0-9]{6}$/i.test(value)) host.color = '#' + value
+    if (!host.disabled && /^[a-f0-9]{6}$/i.test(value)) host.color = '#' + value
     else hex.value = host.color
   }
-  hex.onkeydown = event => { if (event.key === 'Enter') hex.blur() }
+  hex.onkeydown = event => {
+    if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+    event.preventDefault()
+    if (event.key === 'Escape') {
+      editingHex = false
+      hex.value = host.color
+    }
+    hex.blur()
+  }
   channels.forEach((field, index) => {
     field.onfocus = () => field.select()
     // Keep the first click from placing the caret inside the selected number.
@@ -159,7 +173,8 @@ export function colorPanel(host: SketchletCanvas) {
   })
   host.addEventListener('pointerdown', event => {
     // Begin the next drawing or wheel gesture with the color from the pending field.
-    if (editing && !event.composedPath().includes(editing.parentElement!)) editing.blur()
+    if (editingHex && !event.composedPath().includes(hex)) hex.blur()
+    else if (editing && !event.composedPath().includes(editing.parentElement!)) editing.blur()
   }, { capture: true })
   return { label: 'Color', content, sync, swap, ink, transparent, toggle, useColor }
 }

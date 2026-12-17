@@ -209,8 +209,9 @@ export function brushPanels(host: SketchletCanvas) {
     cancel()
     const tool = host.tool
     visible = presets[tool]
-    buttons.clear()
-    list.replaceChildren(...visible.map(item => createChoice(tool, item)))
+    const choices = visible.map(item => buttons.get(item) ?? createChoice(tool, item))
+    for (const button of choices) button.disabled = host.disabled
+    list.replaceChildren(...choices)
   }
 
   function createChoice(tool: Tool, item: BrushPreset) {
@@ -464,13 +465,12 @@ export function brushPanels(host: SketchletCanvas) {
       lastTool = tool
       const previous = chosen[previousTool]
       const snapshot = locked.get(previous)
-      if (snapshot) {
-        restorePreset(previous, snapshot)
-        // The size setter synchronously runs sync again with the new tool.
-        if (sizeFor(previousTool) !== previous.size) {
-          setSize(previous.size, previousTool)
-          return
-        }
+      if (snapshot) restorePreset(previous, snapshot)
+      updatePreview(previous)
+      // The size setter synchronously runs sync again with the new tool.
+      if (snapshot && sizeFor(previousTool) !== previous.size) {
+        setSize(previous.size, previousTool)
+        return
       }
     }
     if (visible !== presets[tool]) renderChoices()
@@ -481,7 +481,7 @@ export function brushPanels(host: SketchletCanvas) {
     value.value = String(n)
     syncSlider(slider)
     for (const button of grid) button.setAttribute('aria-pressed', String(Number(button.dataset.size) === n))
-    for (const [brush, button] of buttons) button.setAttribute('aria-pressed', String(brush === item))
+    for (const brush of presets[tool]) buttons.get(brush)?.setAttribute('aria-pressed', String(brush === item))
     updateLock()
     editor.sync()
     importButton.disabled = busy || host.disabled
