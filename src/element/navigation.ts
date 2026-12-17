@@ -15,6 +15,7 @@ const cursors = { selection: 'crosshair', move: 'move', fill: 'crosshair', figur
 export class Navigation {
   zoom = 1
   sheetWidth = 0
+  paperOpacity = 1
   angle = 0
   mirror = false
   vertical = false
@@ -320,8 +321,14 @@ export class Navigation {
       if (!context) return
       const pixel = context.getImageData(Math.floor(x / bounds.width * this.canvas.width),
         Math.floor(y / bounds.height * this.canvas.height), 1, 1).data
-      const toHex = (n: number) => Math.round(255 + (n - 255) * pixel[3] / 255).toString(16).padStart(2, '0')
-      this.host.color = '#' + toHex(pixel[0]) + toHex(pixel[1]) + toHex(pixel[2])
+      // Paper is displayed behind the ink canvas. Sample the same composite
+      // as PNG export, excluding the checkerboard behind transparent pixels.
+      const ink = pixel[3]
+      const paper = (255 - ink) * this.paperOpacity
+      if (ink + paper > 0) {
+        const toHex = (n: number) => Math.round((n * ink + 255 * paper) / (ink + paper)).toString(16).padStart(2, '0')
+        this.host.color = '#' + toHex(pixel[0]) + toHex(pixel[1]) + toHex(pixel[2])
+      }
       if (!event.altKey) this.select('pen')
     } else if (navigating) {
       this.#drag = { id: event.pointerId, mode, angle: this.angle, zoom: this.zoom,

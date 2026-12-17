@@ -112,6 +112,25 @@ test('layer order, opacity, hidden layers and PNG output match the displayed com
   expect(await pixel(page)).toEqual([0, 0, 0, 0])
 })
 
+test('eyedropper respects Paper opacity and ignores fully transparent pixels', async ({ page }) => {
+  await color(page, '#ff0000', 100)
+  await sheet(page).click()
+  const slider = host(page).getByRole('slider', { name: 'Layer opacity', exact: true })
+  await slider.fill('50')
+  const pick = async (blank = false) => {
+    await button(page, 'Eyedropper').click()
+    await sheet(page).click(blank ? { position: { x: 20, y: 20 } } : {})
+    return host(page).evaluate((el: SketchletCanvas) => el.color)
+  }
+  expect(await pick()).toMatch(/^#ff(7f|80){2}$/)
+  await button(page, 'Paper').click()
+  await slider.fill('50')
+  expect(await pick()).toMatch(/^#ff(54|55|56){2}$/)
+  await button(page, 'Show Paper').click()
+  expect(await pick()).toBe('#ff0000')
+  expect(await pick(true)).toBe('#ff0000')
+})
+
 test('alpha lock preserves coverage including translucent edges through resize, reload and undo', async ({ page }) => {
   await color(page, '#ff0000', 80)
   await host(page).getByRole('tab', { name: 'Tool Property' }).click()

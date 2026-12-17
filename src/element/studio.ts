@@ -112,6 +112,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   function showPaper(preview?: number) {
     const stack = drawing.stack
     const opacity = stack.layers[0].visible ? preview ?? stack.paperOpacity : 0
+    nav.paperOpacity = stack.startsWithPaper ? opacity / 100 : 1
     studio.toggleAttribute('data-paper', stack.startsWithPaper)
     studio.toggleAttribute('data-transparency', stack.startsWithPaper && opacity < 100)
     if (stack.startsWithPaper && opacity < 100) {
