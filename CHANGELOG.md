@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep drawings reloadable after undoing the first layer edit, even when imported history explicitly names Layer 1.
+- Honor independent size, opacity and flow pressure in Photoshop brushes. Preserve the orientation of Clip Studio Paint tips with an empty thickness control.
+- Sample translucent ink with the current Paper opacity. Keep unfinished hex colors and brush test strokes through editor updates.
+- Reuse preset previews and shared brush masks, allocate layer buffers only for visible content, and stabilize rotated ellipse replay.
 - Manage up to 32 layers with visibility, opacity, names, ordering, thumbnails, layer locks and transparent pixel locks. Layer edits use document version 6 and the new `layer` change reason. Older drawings remain readable.
 - Pan in the Navigator and follow the red outline of the current view as you zoom, rotate and flip the canvas.
 - Toggle transparent ink with C and lock a preset to restore its settings when switching brushes.

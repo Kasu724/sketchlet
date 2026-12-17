@@ -57,7 +57,7 @@ Blank drawings open with **Layer 1** selected above a white **Paper** layer. Dra
 - Double-click a name or press F2 to rename it. Enter saves and Escape cancels. With a row focused, the arrow keys change selection, Alt + ↑/↓ moves that layer, and Delete removes it.
 - Click the eye to toggle visibility. Drag **Opacity** to preview the layer at 0–100% and release to commit a single undo step. Press Escape during a drag to cancel.
 - **Lock layer** protects the artwork from painting, erasing, clearing and deletion. **Lock transparent pixels** preserves the existing alpha, including partially transparent edges. You can recolor existing marks. Erasing and clearing are disabled while alpha is locked.
-- Brushes, erasers, figures, fill boundaries and Clear operate on the selected layer. The eyedropper samples the visible composite. Undo and redo follow the drawing and layer edits together.
+- Brushes, erasers, figures, fill boundaries and Clear operate on the selected layer. The eyedropper samples visible ink over Paper at its current opacity. Picking a fully transparent pixel leaves the current color unchanged. Undo and redo follow the drawing and layer edits together.
 
 ### Brush presets
 
@@ -196,7 +196,7 @@ The pen and eraser cursor shows the tip's nominal outline at the current zoom, i
 
 Use **Sub Tool → Import brush** to open a local file. Successful imports appear at the top of the pen list. Select a preset to draw with it. The importer accepts up to 32 MiB per file and 64 imported presets per workspace. It reads compatible shapes and settings. Proprietary brush engines can give different results.
 
-- Photoshop `.abr` versions 1 and 2 and versions 6, 7, 9, and 10 with subversion 1 or 2 support computed shapes and sampled tips. Samples may be raw or PackBits grayscale at 8 or 16 bits. When descriptors are unsupported the reader can fall back to the available tips. Mixed collections may yield only compatible entries.
+- Photoshop `.abr` versions 1 and 2 and versions 6, 7, 9, and 10 with subversion 1 or 2 support computed shapes and sampled tips. Samples may be raw or PackBits grayscale at 8 or 16 bits. For supported descriptors, Sketchlet imports pen pressure for size, opacity and flow independently. When descriptors are unsupported the reader can fall back to the available tips. Mixed collections may yield only compatible entries.
 - Clip Studio Paint `.sut` support reads compatible Node and Variant data, including size and pressure controls, ink, jitter, tip dynamics, spray, spacing, texture, dual brush, watercolor edges, correction, taper and boundary settings where recognized. Look for notes after import and at the bottom of the selected preset's detail sections. To replace missing or low-resolution artwork, load your own PNG in Brush tip, Texture or 2 - Brush tip.
 - Sketchlet can read up to 16 primary tip previews, one secondary tip and one texture. Each mask uses up to 256 × 256 pixels. Some files reference CSP library assets or lack usable embedded PNG previews. Such brushes may use a substitute or fail to import. The reader limits decoding to 96 attempts and 24 million source pixels per file. Physical dimensions assume 350 dpi. Sketchlet preserves supported pressure and tilt control points and tightens automatic spacing for narrow tips.
 
@@ -241,14 +241,13 @@ export default function Page() {
 
 ### Theme
 
-Studio fills the available width and defaults to 90vh in height. Set a CSS height on the element or use `--sketchlet-height`. The 4:3 sheet fits the area left by the panels and controls. Set the mat color for the space around the sheet. Surface color affects the display only.
+Studio fills the available width and defaults to 90vh in height. Set a CSS height on the element or use `--sketchlet-height`. The 4:3 sheet fits the area left by the panels and controls. Set the mat color for the space around the sheet. For histories that started without Paper, `--sketchlet-surface` sets the display background. New drawings use the white Paper layer and show a checkerboard wherever it is transparent.
 
 ```css
 sketchlet-canvas {
   --sketchlet-height: 80vh;
   --sketchlet-mat: #24262a;
   --sketchlet-font: system-ui, sans-serif;
-  --sketchlet-surface: #fffefa;
 }
 ```
 
