@@ -1,7 +1,14 @@
 {
   "name": "sketchlet",
   "version": "0.4.0-rc.1",
-  "description": "A small, pressure-aware drawing canvas for the web",
+  "description": "A pressure-aware drawing studio for the web, packaged as a zero-dependency custom element",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kasu724/sketchlet.git"
+  },
+  "homepage": "https://github.com/Kasu724/sketchlet#readme",
+  "bugs": "https://github.com/Kasu724/sketchlet/issues",
+  "keywords": ["canvas", "drawing", "web-components", "stylus", "pressure-sensitivity"],
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -26,9 +33,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "npm run build && playwright test",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run build:demo && playwright test && node scripts/check-package.mjs",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run build:demo && playwright test && npm run check:archive",
     "prepack": "npm run build",
-    "check:package": "npm run build && node scripts/check-package.mjs"
+    "check:archive": "node scripts/check-package.mjs",
+    "check:package": "npm run build && npm run check:archive"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
