@@ -27,12 +27,14 @@ function canvasLog() {
   const masks: number[][] = []
   const gradients: number[][] = []
   const rotations: number[] = []
-  let nextCanvas = 0
+  const translations: number[][] = []
+  const canvases: { width: number; height: number }[] = []
   const ownerDocument = { createElement: makeCanvas }
 
   function makeCanvas() {
-    const id = nextCanvas++
+    const id = canvases.length
     const canvas = { id, width: 1200, height: 900, ownerDocument, getContext: () => context }
+    canvases.push(canvas)
     const stack: { alpha: number, mode: string }[] = []
     const context = {
       canvas, globalAlpha: 1, globalCompositeOperation: 'source-over',
@@ -51,7 +53,7 @@ function canvasLog() {
       fill() {},
       fillRect() {},
       clearRect() {},
-      translate() {},
+      translate(x: number, y: number) { translations.push([x, y]) },
       rotate(angle: number) { rotations.push(angle) },
       drawImage(source: { id: number }, ...values: number[]) {
         images.push({ source: source.id, target: id, values, alpha: this.globalAlpha, mode: this.globalCompositeOperation })
@@ -66,7 +68,7 @@ function canvasLog() {
     return canvas
   }
 
-  return { canvas: makeCanvas() as unknown as HTMLCanvasElement, dabs, images, masks, gradients, rotations }
+  return { canvas: makeCanvas() as unknown as HTMLCanvasElement, dabs, images, masks, gradients, rotations, translations, canvases }
 }
 
 describe('studio brush documents', () => {
@@ -228,6 +230,21 @@ describe('studio brush rendering', () => {
     expect(dabs.map(dab => dab.geometry[2])).toEqual([7.5, 12.5])
   })
 
+  test('uses the same oriented ellipse in live drawing and replay for a basic tilted brush', () => {
+    const { canvas, dabs, translations, rotations } = canvasLog()
+    const drawing = new Drawing(canvas)
+    const brush = { ...settings, opacity: 40, roundness: 50, angle: 30 }
+    drawing.begin({ ...pen, brush }, center)
+    drawing.finish()
+    drawing.loadDocument(drawing.getDocument())
+    expect(translations).toEqual([[600, 450], [600, 450]])
+    expect(rotations).toEqual([Math.PI / 6, Math.PI / 6])
+    expect(dabs.map(dab => dab.geometry)).toEqual([
+      [0, 0, 10, 5, 0, 0, 2 * Math.PI],
+      [0, 0, 10, 5, 0, 0, 2 * Math.PI],
+    ])
+  })
+
   test('applies flow to dabs and composites studio erasing at the stroke opacity', () => {
     const { canvas, images, dabs } = canvasLog()
     const drawing = new Drawing(canvas)
@@ -242,4 +259,23 @@ describe('studio brush rendering', () => {
       [2, 0, 1, 'source-over'], [1, 0, 0.4, 'destination-out'],
     ])
   })
+})
+
+test('the compositor allocates sibling surfaces only for visible ink and releases them on hide', () => {
+  const { canvas, canvases, images } = canvasLog()
+  const drawing = new Drawing(canvas)
+  drawing.editLayer({ id: 1, action: 'set', key: 'opacity', value: 50 })
+  expect(canvases).toHaveLength(2)
+  drawing.begin(pen, center)
+  drawing.finish()
+  images.length = 0
+
+  drawing.editLayer({ id: 1, action: 'add' })
+  expect(canvases).toHaveLength(3)
+  expect(images.filter(image => image.target === 0).map(image => image.source)).toEqual([2, 1])
+  images.length = 0
+
+  drawing.editLayer({ id: 1, action: 'set', key: 'visible', value: false })
+  expect(canvases[2]).toMatchObject({ width: 0, height: 0 })
+  expect(images.filter(image => image.target === 0).map(image => image.source)).toEqual([1])
 })

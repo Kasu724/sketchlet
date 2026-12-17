@@ -24,9 +24,9 @@ function blit(target: CanvasRenderingContext2D, source: HTMLCanvasElement, opaci
 export class Compositor {
   readonly direct: Renderer
   #planes?: {
-    below: CanvasRenderingContext2D
+    below?: CanvasRenderingContext2D
     active: CanvasRenderingContext2D
-    above: CanvasRenderingContext2D
+    above?: CanvasRenderingContext2D
     renderer: Renderer
   }
   #previews = new Map<number, string>()
@@ -75,9 +75,9 @@ export class Compositor {
       target.setTransform(1, 0, 0, 1, 0, 0)
       target.globalCompositeOperation = 'source-over'
       target.clearRect(0, 0, target.canvas.width, target.canvas.height)
-      blit(target, planes.below.canvas, 100)
+      if (planes.below) blit(target, planes.below.canvas, 100)
       blit(target, preview ?? planes.active.canvas, opacity)
-      blit(target, planes.above.canvas, 100)
+      if (planes.above) blit(target, planes.above.canvas, 100)
       target.restore()
     }
     if (commit) this.#capture(this.#selected, planes?.active.canvas ?? target.canvas)
@@ -87,7 +87,9 @@ export class Compositor {
     if (this.#planes) {
       this.#planes.renderer.finish()
       const { below, active, above } = this.#planes
-      for (const context of [below, active, above]) resizeCanvas(context.canvas, 0, 0)
+      for (const context of [below, active, above]) {
+        if (context) resizeCanvas(context.canvas, 0, 0)
+      }
       this.#planes = undefined
     }
   }
@@ -107,24 +109,39 @@ export class Compositor {
     if (!this.#planes) {
       this.direct.finish()
       const active = plane(canvas)
-      this.#planes = { below: plane(canvas), above: plane(canvas), active, renderer: new Renderer(active) }
+      this.#planes = { active, renderer: new Renderer(active) }
     }
     const planes = this.#planes
     this.#opacity = stack.current.visible ? stack.current.opacity : 0
-    let destination = planes.below
-    for (const ctx of [planes.below, planes.above]) ctx.clearRect(0, 0, canvas.width, canvas.height)
+    let side: 'below' | 'above' = 'below'
+    const used = { below: false, above: false }
     // Reuse the active surface for all siblings before replaying the selected layer.
     const renderer = planes.renderer
     for (const layer of stack.layers) {
       if (layer.id === stack.active) {
-        destination = planes.above
+        side = 'above'
         continue
       }
       const marks = stack.marks.get(layer.id)!
-      if (!marks.length || (!this.thumbnails && !layer.visible)) continue
+      const visible = layer.visible && layer.opacity > 0
+      if (!marks.length || (!this.thumbnails && !visible)) continue
       renderer.replay(marks)
       this.#capture(layer.id, planes.active.canvas)
-      if (layer.visible) blit(destination, planes.active.canvas, layer.opacity)
+      if (visible) {
+        const destination = planes[side] ??= plane(canvas)
+        if (!used[side]) {
+          destination.clearRect(0, 0, canvas.width, canvas.height)
+          used[side] = true
+        }
+        blit(destination, planes.active.canvas, layer.opacity)
+      }
+    }
+    for (const side of ['below', 'above'] as const) {
+      const destination = planes[side]
+      if (!used[side] && destination) {
+        resizeCanvas(destination.canvas, 0, 0)
+        delete planes[side]
+      }
     }
     renderer.replay(stack.marks.get(stack.active)!, active, false, live)
     this.present(stack.hasInk)

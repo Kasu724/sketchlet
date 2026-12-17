@@ -149,17 +149,24 @@ class StudioStroke {
     const { context, image } = this
     const width = diameter * this.#width
     const height = diameter * this.#height
-    if (image && this.#angle) {
+    if (this.#angle) {
       context.save()
       context.translate(x, y)
       context.rotate(this.#angle)
-      context.drawImage(image, -width / 2, -height / 2, width, height)
+      if (image) context.drawImage(image, -width / 2, -height / 2, width, height)
+      else {
+        // Like the advanced stamp, draw rotated ellipses in local coordinates
+        // so Chromium uses the same antialiasing during drawing and replay.
+        context.beginPath()
+        context.ellipse(0, 0, width / 2, height / 2, 0, 0, Math.PI * 2)
+        context.fill()
+      }
       context.restore()
     } else if (image) {
       context.drawImage(image, x - width / 2, y - height / 2, width, height)
     } else {
       context.beginPath()
-      context.ellipse(x, y, width / 2, height / 2, this.#angle, 0, Math.PI * 2)
+      context.ellipse(x, y, width / 2, height / 2, 0, 0, Math.PI * 2)
       context.fill()
     }
     this.#dabCount++
