@@ -149,6 +149,8 @@ export interface ChangeDetail {
 export interface SketchletCanvas extends HTMLElement {
   label: string
   disabled: boolean
+  /** Returning false locks user input until the host explicitly unlocks it. */
+  inputGuard?: () => boolean
   tool: Tool
   color: string
   penSize: number

@@ -14,6 +14,7 @@ function validateSize(size: number) {
 export function createElementClass(): CustomElementConstructor {
   return class SketchletElement extends HTMLElement implements SketchletCanvas {
     static observedAttributes = ['disabled', 'label']
+    inputGuard?: () => boolean
 
     #historyRevision = 0
     #tool: Tool = 'pen'
@@ -35,7 +36,7 @@ export function createElementClass(): CustomElementConstructor {
         size: Math.max(.7, Math.min(2000, diameter / (scale || 1))),
       }
     }, () => this.#changed('stroke'), () => this.#sync(), () => this.#navigation.bounds(),
-    () => this.#studio.stabilization(), ratio => alignGrips(this.shadowRoot!, ratio))
+    () => this.#studio.stabilization(), ratio => alignGrips(this.shadowRoot!, ratio), () => this.#allowInput())
     #studio = studio(this.attachShadow({ mode: 'open' }), this, this.#canvas, this.#navigation, (...args) => {
       if (this.disabled || !this.#drawing.figure(...args)) return false
       this.#changed('stroke')
@@ -56,6 +57,24 @@ export function createElementClass(): CustomElementConstructor {
       if (this.#drawing.editLayer(edit)) this.#changed('layer')
       else this.#sync()
     }, this.#drawing, () => this.#changed('layer'))
+
+    constructor() {
+      super()
+      // Native events such as a layer opacity change may never cross the
+      // shadow boundary. Check them before Studio can commit their edits.
+      const guard = (event: Event) => {
+        if (this.inputGuard && !this.#allowInput()) event.stopPropagation()
+      }
+      for (const type of ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'keyup', 'click',
+        'dblclick', 'input', 'change', 'blur', 'wheel']) {
+        this.shadowRoot!.addEventListener(type, guard, true)
+      }
+    }
+
+    #allowInput() {
+      if (!this.disabled && this.inputGuard?.() === false) this.setDisabled(true)
+      return !this.disabled
+    }
 
     connectedCallback() {
       this.#sync()

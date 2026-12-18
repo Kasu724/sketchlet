@@ -556,6 +556,23 @@ test('continuous spraying records stationary dabs as one undoable stroke', async
   expect((await snapshot(page)).operations).toHaveLength(0)
 })
 
+test('an input guard locks continuous spray without waiting for another pointer event', async ({ page }) => {
+  await open(page)
+  await category(page, 'Stroke')
+  await editor(page).getByRole('checkbox', { name: 'Continuous spraying' }).check()
+  await close(page)
+  const point = await center(host(page).locator('canvas'))
+  await page.mouse.move(point.x, point.y)
+  await page.mouse.down()
+  const before = await host(page).evaluate((pad: SketchletCanvas) => {
+    pad.inputGuard = () => false
+    return pad.getDocument()
+  })
+  await expect(host(page)).toHaveAttribute('disabled', '')
+  await page.mouse.up()
+  expect(await snapshot(page)).toEqual(before)
+})
+
 test('pressure limits ink opacity separately from accumulating brush density', async ({ page }) => {
   const result = await host(page).evaluate((el: SketchletCanvas) => {
     const canvas = el.shadowRoot!.querySelector('canvas')!

@@ -91,6 +91,7 @@ export class Input {
     private readonly bounds: () => Coordinates = () => defaultBounds(canvas),
     private readonly stabilization: () => number = () => 0,
     private readonly resolutionChanged?: (ratio: number) => void,
+    private readonly allowSpray?: () => boolean,
   ) {}
 
   connect(): void {
@@ -220,6 +221,8 @@ export class Input {
       if (this.#active !== active) return
       spray.since ??= time
       if (time - spray.since >= sprayInterval) {
+        // Stationary spray paints without a corresponding pointer event.
+        if (this.allowSpray?.() === false) return
         spray.since = time
         active.time = time
         // Let stabilization settle under the pointer, then record stationary dabs at that position.
