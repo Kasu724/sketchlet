@@ -236,11 +236,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   })
   control('layout').onclick = () => { cancel(); windows.reset(); rail.reset(); delete workspace.dataset.panels }
   control('layers').onclick = () => {
-    if (workspace.dataset.panels === 'right') dismiss()
-    else {
-      windows.reveal(layers)
-      workspace.dataset.panels = 'right'
-    }
+    if (layers.content.getClientRects().length) dismiss()
+    else workspace.dataset.panels = windows.reveal(layers)
     focus()
   }
   function dismiss() {
@@ -251,8 +248,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     control(mode).onclick = () => selection.guard(() => {
       nav.select(mode)
       if (mode === 'selection' || mode === 'figure' || mode === 'fill' || mode === 'pen' || mode === 'eraser') {
-        if (workspace.clientWidth < dockWidth) workspace.dataset.panels = 'show'
-        windows.reveal(subtools)
+        const pane = windows.reveal(subtools)
+        if (workspace.clientWidth < dockWidth) workspace.dataset.panels = pane
       } else dismiss()
       focus()
     })

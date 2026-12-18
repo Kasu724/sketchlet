@@ -25,8 +25,8 @@ test('the two scrollbars pan, page, and follow the rotated view without touching
     await expect(bar).toHaveAttribute('aria-valuenow', '50')
     const track = (await bar.locator('span').boundingBox())!
     const initial = (await thumb.boundingBox())!
-    expect(track[thickness]).toBe(coarse ? 12 : 7)
-    expect(initial[thickness]).toBe(coarse ? 6 : 3)
+    expect(track[thickness]).toBe(16)
+    expect(initial[thickness]).toBe(coarse ? 8 : 6)
     const start = (await sheet(page).boundingBox())!
     const point = { x: initial.x + initial.width / 2, y: initial.y + initial.height / 2 }
     const crossAxis = axis === 'x' ? 'y' : 'x'

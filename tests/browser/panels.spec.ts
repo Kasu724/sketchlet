@@ -219,6 +219,11 @@ test('blank header moves the tab group, pane grip floats and redocks a stack', a
   await expect(floating.getByRole('tab', { name: 'Tool Property' })).toHaveAttribute('aria-selected', 'true')
   await dragAt(page, floating.locator('.pane-bar'), 1270, 300)
   await expect(root.locator('.right [role=tab]')).toHaveText(['Sub Tool', 'Tool Property', 'Navigator', 'Layers'])
+  await page.setViewportSize({ width: 800, height: 720 })
+  await root.getByRole('button', { name: 'Pen', exact: true }).click()
+  await expect(root.getByRole('button', { name: 'G-pen' })).toBeVisible()
+  await root.getByRole('button', { name: 'Done' }).click()
+  await page.setViewportSize({ width: 1280, height: 720 })
   await dragAt(page, root.locator('.left .pane-bar'), 550, 100)
   await expect(floating.locator('.panel')).toHaveCount(2)
   await expect(floating.getByRole('tab')).toHaveText(['Color', 'Brush Size'])
@@ -230,6 +235,9 @@ test('blank header moves the tab group, pane grip floats and redocks a stack', a
   await dragAt(page, root.locator('.left .pane-bar'), 1270, target.y + target.height / 2)
   await expect(root.locator('.left [role=tab]')).toHaveText(['Sub Tool', 'Tool Property', 'Navigator', 'Layers'])
   await expect(root.locator('.right [role=tab]')).toHaveText(['Color', 'Brush Size'])
+  await page.setViewportSize({ width: 800, height: 720 })
+  await root.getByRole('button', { name: 'Navigator and layers' }).click()
+  await expect(root.getByRole('button', { name: 'Add layer' })).toBeVisible()
 })
 
 for (const placement of ['docked', 'floating'] as const) {

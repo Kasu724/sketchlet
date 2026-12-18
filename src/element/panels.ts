@@ -513,8 +513,10 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
   return { reset, cancel, reveal(panel: Panel) {
     for (const group of groups) {
       if (group.panels.includes(panel)) {
-        collapsePane(paneOf(group), false)
+        const pane = paneOf(group)
+        collapsePane(pane, false)
         activate(group, panel)
+        return pane === right ? 'right' : 'show'
       }
     }
   } }

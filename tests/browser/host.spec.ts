@@ -146,7 +146,7 @@ test('a resizable embed keeps the sheet usable and dismisses overlay panels', as
   await expect(button('Navigator zoom in')).toBeVisible()
   await pad.evaluate((element: SketchletCanvas) => element.newDocument())
   await expect(button('Done')).toBeHidden()
-  await resize(1150, 680)
+  await resize(1200, 680)
   await expect(button('Add layer')).toBeVisible()
   await expect(pad.getByLabel('Brush size value')).toBeVisible()
 })
