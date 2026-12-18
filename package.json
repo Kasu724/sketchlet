@@ -1,6 +1,6 @@
 {
   "name": "sketchlet",
-  "version": "0.5.0-rc.1",
+  "version": "0.5.0-rc.2",
   "description": "A pressure-aware drawing studio for the web, packaged as a zero-dependency custom element",
   "repository": {
     "type": "git",

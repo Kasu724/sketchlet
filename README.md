@@ -33,7 +33,7 @@ Open the URL printed by Vite. Visit `/plain.html` on the same server for a minim
 
 ## Embed Sketchlet
 
-From the repository root, run `npm pack`. In your app, install the resulting archive with `npm install /path/to/sketchlet-0.5.0-rc.1.tgz`. Use the filename npm printed. This release candidate uses a provisional package name.
+From the repository root, run `npm pack`. In your app, install the resulting archive with `npm install /path/to/sketchlet-0.5.0-rc.2.tgz`. Use the filename npm printed. This release candidate uses a provisional package name.
 
 With a bundler such as Vite, register the element in the browser and listen for edits.
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.0-rc.2 · Local candidate
+
+- Show both panes by default. In narrow workspaces the tabs sit below the sheet. Pen and Eraser keep your current tab and respect collapsed panes.
+
 ## 0.5.0-rc.1 · Local candidate
 
 - Use `newDocument()` to reset the sheet, view, tool and history while keeping brush settings and the panel layout.

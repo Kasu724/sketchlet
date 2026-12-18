@@ -4,7 +4,7 @@
 
 ## Install from a checkout
 
-After [setting up the repository](../README.md#run-locally), run `npm pack` in its root. Install the resulting archive in your app with `npm install /path/to/sketchlet-0.5.0-rc.1.tgz`, substituting the filename printed by npm. The registry name is provisional.
+After [setting up the repository](../README.md#run-locally), run `npm pack` in its root. Install the resulting archive in your app with `npm install /path/to/sketchlet-0.5.0-rc.2.tgz`, substituting the filename printed by npm. The registry name is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
