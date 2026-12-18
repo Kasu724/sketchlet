@@ -10,6 +10,7 @@ import { toolRail, railStyles } from './rail.js'
 import { brushPanels, presetStyles } from './brushes.js'
 import { enhanceSliders } from './sliders.js'
 import { panels, panelStyles } from './panels.js'
+import { dockWidth } from './pane-bar.js'
 import { studioStyles } from './studio-styles.js'
 import { scrollStyles } from './scrollbars.js'
 import { navigatorPanel, navigatorStyles, viewIcons } from './navigator.js'
@@ -61,11 +62,16 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       <div class="stage">
         <div class="bar" role="group" aria-label="Canvas controls">
           ${button('undo', 'Undo', '(Ctrl Z)')}${button('redo', 'Redo', '(Ctrl Shift Z or Ctrl Y)')}${button('clear', 'Clear')}
-          ${button('out', 'Zoom out', '(Ctrl −)')}<span data-id="percent"></span>${button('in', 'Zoom in', '(Ctrl +)')}${button('resetZoom', 'Reset zoom')}
-          ${button('left', 'Rotate left', '(,)')}<span class="angle"></span>${button('right', 'Rotate right', '(.)')}${button('resetRotation', 'Reset rotation')}
-          ${button('mirror', 'Flip horizontally', '(M)')}${button('vertical', 'Flip vertically', '(Shift M)')}
+          <div class="view-actions">
+            ${button('out', 'Zoom out', '(Ctrl −)')}<span data-id="percent"></span>${button('in', 'Zoom in', '(Ctrl +)')}${button('resetZoom', 'Reset zoom')}
+            ${button('left', 'Rotate left', '(,)')}<span class="angle"></span>${button('right', 'Rotate right', '(.)')}${button('resetRotation', 'Reset rotation')}
+            ${button('mirror', 'Flip horizontally', '(M)')}${button('vertical', 'Flip vertically', '(Shift M)')}
+          </div>
           ${button('layers', 'Navigator and layers')}
-          <span class="space"></span><button data-id="layout">Reset panels</button>
+          <span class="space"></span><button data-id="layout" aria-label="Reset panels" title="Reset panels">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/></svg>
+            <span>Reset panels</span>
+          </button>
           <button data-id="help" aria-label="Shortcuts" title="Shortcuts">?</button>
         </div>
         <div class="view-frame">
@@ -149,6 +155,13 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   control('close').onclick = () => dialog.close()
 
   function focus() { canvas.focus({ preventScroll: true }) }
+  for (const bar of workspace.querySelectorAll('.dock > .pane-bar')) {
+    const done = document.createElement('button')
+    done.className = 'done'
+    done.textContent = 'Done'
+    done.onclick = () => { dismiss(); focus() }
+    bar.append(done)
+  }
   function toggleInk() { selection.guard(toggleInkNow) }
   function toggleInkNow() {
     if (host.disabled) return
@@ -193,6 +206,12 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       return
     }
     if (event.defaultPrevented) return
+    if (key === 'escape' && workspace.dataset.panels && workspace.clientWidth < dockWidth) {
+      dismiss()
+      focus()
+      event.preventDefault()
+      return
+    }
     if (target !== canvas && !command && (key === 'escape' || target.matches('select') ||
         (key === ' ' && target.matches('button, input[type=checkbox], input[type=color]')))) return
     nav.keyDown(event)
@@ -225,14 +244,14 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     focus()
   }
   function dismiss() {
-    if (workspace.clientWidth < 720) delete workspace.dataset.panels
+    delete workspace.dataset.panels
   }
   viewport.addEventListener('pointerdown', dismiss)
   for (const mode of modes) {
     control(mode).onclick = () => selection.guard(() => {
       nav.select(mode)
       if (mode === 'selection' || mode === 'figure' || mode === 'fill' || mode === 'pen' || mode === 'eraser') {
-        workspace.dataset.panels = 'show'
+        if (workspace.clientWidth < dockWidth) workspace.dataset.panels = 'show'
         windows.reveal(subtools)
       } else dismiss()
       focus()

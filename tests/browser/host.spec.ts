@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { SketchletCanvas } from 'sketchlet'
 
 test('the playground has a stable header before JavaScript loads', async ({ page }) => {
   await page.route('**/*', route => route.request().resourceType() === 'script' ? route.abort() : route.continue())
@@ -114,4 +115,38 @@ test('host page reflows at narrow and tablet widths', async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
+})
+
+test('a resizable embed keeps the sheet usable and dismisses overlay panels', async ({ page }) => {
+  await page.goto('/plain.html')
+  const pad = page.locator('sketchlet-canvas')
+  const sheet = pad.getByLabel('Drawing canvas')
+  const button = (name: string) => pad.getByRole('button', { name, exact: true })
+  const resize = (width: number, height: number) => pad.evaluate((element, size) => {
+    element.style.width = size.width + 'px'
+    element.style.height = size.height + 'px'
+  }, { width, height })
+  await resize(752, 730)
+  await expect(sheet).toBeVisible()
+  expect((await sheet.boundingBox())!.width).toBeGreaterThan(600)
+  await button('Eraser').click()
+  await expect(pad.getByLabel('Brush size value')).toBeVisible()
+  await button('Done').click()
+  await expect(pad.getByLabel('Brush size value')).toBeHidden()
+  await expect(sheet).toBeFocused()
+  await button('Navigator and layers').click()
+  await expect(button('Add layer')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(button('Add layer')).toBeHidden()
+  await resize(270, 260)
+  await expect(button('Eraser')).toBeInViewport({ ratio: 1 })
+  await expect(button('Shortcuts')).toBeInViewport({ ratio: 1 })
+  expect((await sheet.boundingBox())!.width).toBeGreaterThan(190)
+  await button('Navigator and layers').click()
+  await expect(button('Navigator zoom in')).toBeVisible()
+  await pad.evaluate((element: SketchletCanvas) => element.newDocument())
+  await expect(button('Done')).toBeHidden()
+  await resize(1150, 680)
+  await expect(button('Add layer')).toBeVisible()
+  await expect(pad.getByLabel('Brush size value')).toBeVisible()
 })

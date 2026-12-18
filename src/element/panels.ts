@@ -1,4 +1,4 @@
-import { collapsePane, paneBar, paneBarStyles } from './pane-bar.js'
+import { collapsePane, dockWidth, paneBar, paneBarStyles } from './pane-bar.js'
 
 type Side = 'left' | 'right'
 interface Panel { label: string; content: HTMLElement }
@@ -55,11 +55,11 @@ ${paneBarStyles}
 .resize[data-edge=n] { top:-3px; bottom:auto }
 .resize[data-edge=se] { right:-3px; bottom:-3px; width:12px; height:12px; cursor:nwse-resize }
 .panel > .resize { bottom:0; height:4px }
-@container (min-width:720px) {
+@container (min-width:${dockWidth}px) {
   .dock { max-width:min(100cqw - 300px, 58cqw) }
   .workspace[data-split] .dock { max-width:min(50cqw - 130px, 30cqw) }
 }
-@container (max-width:719px) {
+@container (width < ${dockWidth}px) {
   .pane.dock { position:absolute }
 }
 .drop:is([data-target=tab], [data-target=seam], [data-target=body]) { border:0 }
@@ -128,7 +128,7 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
   function resizeWidth(element: HTMLElement, west: boolean, rect: DOMRect, area: DOMRect, dx: number) {
     const x = rect.left - area.left
     const free = floating(element)
-    const max = root.clientWidth < 720 ? area.width - 50 :
+    const max = root.clientWidth < dockWidth ? area.width - 50 :
       root.hasAttribute('data-split') ? Math.min(area.width / 2 - 130, area.width * .3) : Math.min(area.width - 300, area.width * .58)
     const limit = free ? (west ? x + rect.width : area.width - x) : max
     const width = clamp(rect.width + (west ? -dx : dx), 205, limit)

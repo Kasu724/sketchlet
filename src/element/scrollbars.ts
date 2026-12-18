@@ -1,7 +1,7 @@
 export const scrollStyles = `
 .view-frame {
   display:grid; min-width:0; min-height:0; background:var(--base);
-  --track:7px; --gutter:2px; grid-template:minmax(0,1fr) var(--track) / minmax(0,1fr) var(--track);
+  --track:16px; --gutter:5px; grid-template:minmax(0,1fr) var(--track) / minmax(0,1fr) var(--track);
 }
 .scrollbar { display:flex; background:#303236; touch-action:none; min-width:0; min-height:0; cursor:default }
 .scrollbar.y { flex-direction:column }
@@ -17,7 +17,7 @@ export const scrollStyles = `
 .scrollbar.y b::before { inset:0 calc(-1 * var(--gutter)) }
 .scrollbar b:hover, .scrollbar b:active { background:#9297a1 }
 .scrollbar:focus-visible { outline:0; box-shadow:inset 0 0 0 1px var(--blue) }
-@media (pointer:coarse) { .view-frame { --track:12px; --gutter:3px } }
+@media (pointer:coarse) { .view-frame { --gutter:4px } }
 `
 
 // The scroll position increases as the paper moves left or up.

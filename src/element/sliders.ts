@@ -4,7 +4,7 @@ export const sliderStyles = `
   min-height:33px; padding:1px 0; border-bottom:1px solid #ffffff20;
 }
 .size-control.range-setting { padding-inline:9px }
-.range-setting label { display:grid; min-width:0; grid-template-rows:auto 16px; align-items:center }
+.range-setting label { display:grid; min-width:0; grid-template-rows:auto 24px; align-items:center }
 .range-setting label > span { line-height:1.2 }
 .range-setting input[type=range] {
   appearance:none; -webkit-appearance:none; width:100%; height:24px;

@@ -38,6 +38,7 @@ export function colorPanel(host: SketchletCanvas) {
       </div>
     </div>`
   const hue = content.querySelector<HTMLElement>('.hue')!
+  const marker = hue.querySelector('i')!
   const square = content.querySelector<HTMLElement>('.sv')!
   const pointer = square.querySelector('i')!
   const input = content.querySelector<HTMLInputElement>('input[type=color]')!
@@ -67,7 +68,7 @@ export function colorPanel(host: SketchletCanvas) {
       v = max / 255
       last = color
     }
-    hue.style.transform = 'rotate(' + (h - 60) + 'deg)'
+    marker.style.transform = 'rotate(' + (h - 60) + 'deg)'
     hue.setAttribute('aria-valuenow', String(Math.floor(h)))
     square.style.backgroundColor = hsv(h, 1, 1)
     square.title = 'Saturation ' + Math.round(s * 100) + '%, brightness ' + Math.round(v * 100) + '%'

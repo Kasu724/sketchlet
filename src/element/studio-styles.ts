@@ -1,3 +1,5 @@
+import { dockWidth } from './pane-bar.js'
+
 export const studioStyles = `
 :host {
   display:block; min-width:0; height:var(--sketchlet-height, 90vh);
@@ -22,7 +24,8 @@ input[type=range] { cursor:pointer; height:22px }
 input[type=number] { width:61px }
 .workspace { display:flex; height:100%; overflow:hidden; position:relative; user-select:none; --side:clamp(250px, 32cqh, 320px) }
 .stage { flex:1; display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0 }
-.bar, footer, .rail { display:flex; align-items:center; gap:2px; background:#393b40 }
+.bar, .view-actions, footer, .rail { display:flex; align-items:center; gap:2px; background:var(--base) }
+.bar [data-id=layout] svg, .pane-bar .done { display:none }
 .bar { padding:4px 8px; border-bottom:1px solid var(--line); overflow:auto; scrollbar-width:none }
 .bar button { flex:none; padding:0 6px; height:29px; white-space:nowrap }
 .bar svg { width:17px; height:17px }
@@ -68,21 +71,23 @@ canvas { display:block; min-width:0; width:min(94cqw, 125.3333cqh); aspect-ratio
 .wheel::before { content:""; position:absolute; inset:8%; background:var(--surface); border-radius:50%; box-shadow:0 0 0 1px #24262a }
 .hue, .sv { position:absolute; touch-action:none; cursor:crosshair }
 .hue { inset:0; border-radius:50%; clip-path:circle(50%) }
-.hue i { position:absolute; left:48.5%; top:0; width:3%; height:8%; border:2px solid white; box-shadow:0 0 0 1px black,inset 0 0 0 1px black }
+.hue i { position:absolute; inset:0; pointer-events:none }
+.hue i::before { content:""; box-sizing:border-box; position:absolute; left:48.5%; top:0; width:3%; height:8%; border:2px solid white; box-shadow:0 0 0 1px black,inset 0 0 0 1px black }
 .sv { inset:22.5%; background:linear-gradient(transparent,#000),linear-gradient(90deg,#fff,transparent); box-shadow:0 0 0 1px #252629 }
 .sv i { position:absolute; width:9px; height:9px; border:1.5px solid white; box-shadow:0 0 0 1px black; border-radius:50%; transform:translate(-50%,-50%) }
-.back, input[type=color] { position:absolute; width:12%; height:12%; min-height:19px; border-radius:3px; border:2px solid #71737a; cursor:pointer; bottom:0; left:5% }
-input[type=color] { font-size:0; left:0; bottom:5%; border-color:#abc8f4; appearance:none }
+.back, input[type=color] { position:absolute; width:24px; height:24px; min-height:24px; border-radius:3px; border:2px solid #71737a; cursor:pointer; bottom:0; right:0 }
+input[type=color] { font-size:0; left:0; border-color:#abc8f4; appearance:none }
 input[type=color]::-webkit-color-swatch-wrapper { padding:0 }
 input[type=color]::-webkit-color-swatch { border:none }
 .readout, .size-control, .imports, .properties div { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 9px }
 .readout { flex:none; flex-wrap:wrap; font-size:11px }
+.readout input { min-height:24px }
 .color-value, .rgb, .rgb label { display:flex; align-items:center; gap:4px }
 .color-value input { width:60px }
 .rgb input { width:calc(3ch + 8px); padding-inline:3px; text-align:center; appearance:textfield }
 .rgb input::-webkit-inner-spin-button, .rgb input::-webkit-outer-spin-button { appearance:none; margin:0 }
 .readout .transparent-ink {
-  flex:none; min-height:16px; width:30px; border:1px solid #24262a;
+  flex:none; min-height:24px; width:28px; border:1px solid #24262a;
   background:repeating-conic-gradient(#fff 0 25%,#999ca3 25% 50%) 0 0/8px 8px;
 }
 .transparent-ink:hover { outline:1px solid white }
@@ -117,16 +122,36 @@ dialog p { color:#ccd1dc; line-height:1.55 }
 dialog button { float:right; font-size:20px; width:26px }
 dl { display:grid; grid-template-columns:1fr auto; gap:7px 15px }
 dd { text-align:right; margin:0; color:#bbd6ff }
-@container (max-width:719px) {
+@container (width < ${dockWidth}px) {
   [data-id=layers] { display:block }
   .workspace:not([data-panels=show]) :is(.dock.left,.floating),
   .workspace:not([data-panels=right]) .dock.right { display:none }
   .dock { position:absolute; top:0; bottom:0; left:44px; z-index:4; box-shadow:4px 2px 14px #0004 }
   .dock.right { left:auto; right:0 }
-  .bar { padding-inline:2px; flex-wrap:wrap; justify-content:center }
-  .bar button { padding:0 4px }
+  .dock:not([data-collapsed]) .pane-bar { flex-basis:34px }
+  .dock:not([data-collapsed]) .pane-bar .done {
+    display:block; color:#e2edff; background:var(--active); margin-inline:8px; padding-inline:10px
+  }
+  .dock .pane-grip { order:1 }
+  .bar { padding-inline:5px }
+  .bar button { padding:0 5px }
   [data-id=help] { margin:0 4px }
   .bar hr { margin:0 1px }
   footer span:last-child { display:none }
+}
+/* The same view controls are in Navigator, including on very short screens. */
+@container (width < 660px) {
+  .bar .view-actions { display:none }
+  .bar button:not([data-id=help]) { min-width:32px; height:32px }
+  .bar { gap:clamp(2px,1cqw,8px) }
+}
+@container (width < 390px) {
+  .bar [data-id=layout] span { display:none }
+  .bar [data-id=layout] svg { display:inline }
+}
+@container (height < 330px) {
+  .rail button { height:28px }
+  .rail { gap:1px; padding-block:2px }
+  footer { display:none }
 }
 `

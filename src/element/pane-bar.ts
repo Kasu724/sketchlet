@@ -1,3 +1,6 @@
+// Leave room for a usable sheet between two 250px docks and the tool rail.
+export const dockWidth = 1080
+
 // Round both dimensions to device pixels. At fractional scaling a repeating
 // CSS gradient can otherwise rasterize adjacent lines at different weights.
 export function alignGrips(root: ParentNode, ratio: number) {
@@ -32,6 +35,8 @@ export function paneBar(pane: HTMLElement, name: string, resizeBy: (dx: number) 
     grip.setAttribute('aria-valuenow', String(pane.offsetWidth))
     grip.setAttribute('aria-valuetext', pane.offsetWidth + ' pixels')
   }
+  // Measure after the pane is inserted and its initial layout is set.
+  queueMicrotask(updateWidth)
   grip.onfocus = updateWidth
   grip.addEventListener('pointerup', updateWidth)
   grip.addEventListener('keydown', event => {

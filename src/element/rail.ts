@@ -1,4 +1,4 @@
-import { collapsePane, paneBar } from './pane-bar.js'
+import { collapsePane, dockWidth, paneBar } from './pane-bar.js'
 
 export const railStyles = `
 .tools-pane { position:relative; display:flex; flex:none; flex-direction:column; width:var(--tools-width,44px); background:var(--base); z-index:3 }
@@ -7,7 +7,7 @@ export const railStyles = `
 .tools-pane .rail hr { grid-column:1/-1; margin:3px auto; width:calc(100% - 8px) }
 .tools-pane[data-moving] { outline:2px solid var(--blue); outline-offset:-2px }
 .rail-insertion[data-across] { width:2px; height:26px }
-@container (min-width:720px) {
+@container (min-width:${dockWidth}px) {
   .tools-pane:not([data-side=free]) { max-width:clamp(80px,100cqw - 670px,260px) }
   .tools-pane[data-side=free] {
     position:absolute; z-index:7; box-shadow:0 6px 24px #0006; border-radius:3px;
@@ -15,7 +15,7 @@ export const railStyles = `
     height:var(--tools-height,auto); max-height:calc(100% - clamp(0px,var(--tools-y),100% - 100px))
   }
 }
-@container (max-width:719px) {
+@container (width < ${dockWidth}px) {
   .workspace { --mobile-rail:clamp(44px,var(--mobile-width,44px),max(44px,min(132px,100cqw - 220px))) }
   .tools-pane { width:var(--mobile-rail); order:-1 }
   .tools-pane > .pane-bar { cursor:default }
@@ -56,7 +56,7 @@ function toolPane(rail: HTMLElement) {
   const stage = workspace.querySelector<HTMLElement>('.stage')!
   const { bar, grip } = paneBar(pane, 'tools pane', dx => resize(pane.offsetWidth, dx))
   function resize(width: number, dx: number) {
-    const mobile = workspace.clientWidth < 720
+    const mobile = workspace.clientWidth < dockWidth
     const value = width + (!mobile && pane.dataset.side === 'right' ? -dx : dx)
     if (mobile) workspace.style.setProperty('--mobile-width', Math.max(44, Math.min(132, value)) + 'px')
     else pane.style.setProperty('--tools-width', Math.max(44, Math.min(260, value)) + 'px')
@@ -94,7 +94,7 @@ function toolPane(rail: HTMLElement) {
   for (const handle of [bar, grip, edge, ...floatEdges]) {
     handle.onpointerdown = event => {
       if (drag || !event.isPrimary || event.button || event.target !== handle) return
-      if (handle === bar && workspace.clientWidth < 720) return
+      if (handle === bar && workspace.clientWidth < dockWidth) return
       event.preventDefault()
       handle.focus({ preventScroll: true })
       handle.setPointerCapture(event.pointerId)
@@ -109,7 +109,7 @@ function toolPane(rail: HTMLElement) {
         const dy = move.clientY - event.clientY
         if (handle !== bar) {
           const border = handle.dataset.edge
-          if (side !== 'free' || workspace.clientWidth < 720) {
+          if (side !== 'free' || workspace.clientWidth < dockWidth) {
             resize(rect.width, dx)
             return
           }
