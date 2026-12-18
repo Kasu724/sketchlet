@@ -153,7 +153,7 @@ test('tools pane supports arrow keys, canceled grip drags and every floating edg
   }
 })
 
-test('narrow tools strip can collapse and resize independently of the panel overlay', async ({ page }) => {
+test('narrow tools strip can collapse and resize independently of the lower docks', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 720 })
   const root = workspace(page)
   const tools = root.locator('.tools-pane')
@@ -161,14 +161,25 @@ test('narrow tools strip can collapse and resize independently of the panel over
   await collapse(tools).click()
   await expect(tools.locator('.rail')).toBeHidden()
   await collapse(tools).click()
-  await tools.getByRole('button', { name: 'Pen', exact: true }).click()
+  await root.getByRole('tab', { name: 'Sub Tool', exact: true }).click()
   await expect(root.getByRole('button', { name: 'G-pen' })).toBeVisible()
   const dock = root.locator('.left')
   expect((await box(dock)).x).toBe((await box(tools)).width)
+  const before = (await box(dock)).width
+  await grip(dock).press('ArrowLeft')
+  expect((await box(dock)).width).toBeCloseTo(before - 8, 0)
+  const right = root.locator('.right')
+  const rightWidth = (await box(right)).width
   await collapse(dock).click()
   await expect(dock.locator('.pane-body')).toBeHidden()
+  expect((await box(dock)).width).toBe(24)
+  expect((await box(right)).width).toBeGreaterThan(rightWidth)
   await collapse(dock).click()
   await expect(dock.locator('.pane-body')).toBeVisible()
+  expect((await box(dock)).width).toBeCloseTo(before - 8, 0)
+  await collapse(right).click()
+  expect((await box(right)).width).toBe(24)
+  expect((await box(dock)).width).toBeGreaterThan(before)
 })
 
 // Inspect the rasterized marks, since equal CSS widths can round differently.

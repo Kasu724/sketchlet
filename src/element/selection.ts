@@ -37,7 +37,7 @@ export const selectionUIStyles = selectionStyles + transformStyles + `
 `
 
 export function selectionUI(host: SketchletCanvas, nav: Navigation, canvas: HTMLCanvasElement,
-  viewport: HTMLElement, drawing: Drawing, changed: () => void, refresh: () => void, dismiss: () => void) {
+  viewport: HTMLElement, drawing: Drawing, changed: () => void, refresh: () => void) {
   const doc = canvas.ownerDocument
   const launcher = doc.createElement('div')
   launcher.className = 'selection-launcher'
@@ -97,7 +97,7 @@ export function selectionUI(host: SketchletCanvas, nav: Navigation, canvas: HTML
   }
   const tools = selectionTools(host, nav, canvas, viewport, {
     get: () => drawing.selection, set: select, busy: transform.active, guard,
-  }, dismiss)
+  })
 
   function run(index: number) {
     const mask = drawing.selection

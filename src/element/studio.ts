@@ -10,7 +10,6 @@ import { toolRail, railStyles } from './rail.js'
 import { brushPanels, presetStyles } from './brushes.js'
 import { enhanceSliders } from './sliders.js'
 import { panels, panelStyles } from './panels.js'
-import { dockWidth } from './pane-bar.js'
 import { studioStyles } from './studio-styles.js'
 import { scrollStyles } from './scrollbars.js'
 import { navigatorPanel, navigatorStyles, viewIcons } from './navigator.js'
@@ -20,7 +19,6 @@ import type { LayerEdit } from '../core/layers.js'
 const paths = {
   move: 'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4',
   selection: lassoPath,
-  layers: 'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   pen: 'M15 3l6 6-4 4-3 6-11 2 2-11 6-3zM3 21l7-7m-1-1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0M11 7l6 6',
   eraser: 'M4 17l-1-1a2 2 0 0 1 0-3L13 3a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3L11 21H8zM7 9l8 8M9 21h12',
   hand: 'M7 13V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v8-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-13 4l-4-7c-1-2 1-3 3-1z',
@@ -67,7 +65,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
             ${button('left', 'Rotate left', '(,)')}<span class="angle"></span>${button('right', 'Rotate right', '(.)')}${button('resetRotation', 'Reset rotation')}
             ${button('mirror', 'Flip horizontally', '(M)')}${button('vertical', 'Flip vertically', '(Shift M)')}
           </div>
-          ${button('layers', 'Navigator and layers')}
           <span class="space"></span><button data-id="layout" aria-label="Reset panels" title="Reset panels">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/></svg>
             <span>Reset panels</span>
@@ -114,7 +111,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   viewport.prepend(canvas)
   const colors = colorPanel(host)
   const overview = navigatorPanel(nav, canvas)
-  const selection = selectionUI(host, nav, canvas, viewport, drawing, changed, overview.refresh, dismiss)
+  const selection = selectionUI(host, nav, canvas, viewport, drawing, changed, overview.refresh)
   function showPaper(preview?: number) {
     const stack = drawing.stack
     const opacity = stack.layers[0].visible ? preview ?? stack.paperOpacity : 0
@@ -133,8 +130,8 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   const brushes = brushPanels(host)
   nav.bindViewport(viewport, brushes.current, () => selection.name === 'Lasso')
   const rail = toolRail(get('.rail'))
-  const figures = figureTools(host, nav, canvas, viewport, commit, dismiss)
-  const fills = fillTools(host, nav, canvas, viewport, area, dismiss)
+  const figures = figureTools(host, nav, canvas, viewport, commit)
+  const fills = fillTools(host, nav, canvas, viewport, area)
   const subtools = { label: brushes.brushes.label, content: document.createElement('div') }
   subtools.content.append(brushes.brushes.content, figures.content, fills.content, selection.content)
   const properties = { label: brushes.properties.label, content: document.createElement('div') }
@@ -155,20 +152,12 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   control('close').onclick = () => dialog.close()
 
   function focus() { canvas.focus({ preventScroll: true }) }
-  for (const bar of workspace.querySelectorAll('.dock > .pane-bar')) {
-    const done = document.createElement('button')
-    done.className = 'done'
-    done.textContent = 'Done'
-    done.onclick = () => { dismiss(); focus() }
-    bar.append(done)
-  }
   function toggleInk() { selection.guard(toggleInkNow) }
   function toggleInkNow() {
     if (host.disabled) return
     colors.toggle()
     if (nav.mode !== 'pen') nav.select('pen')
     nav.update()
-    dismiss()
     focus()
   }
   colors.ink.onclick = toggleInk
@@ -206,12 +195,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       return
     }
     if (event.defaultPrevented) return
-    if (key === 'escape' && workspace.dataset.panels && workspace.clientWidth < dockWidth) {
-      dismiss()
-      focus()
-      event.preventDefault()
-      return
-    }
     if (target !== canvas && !command && (key === 'escape' || target.matches('select') ||
         (key === ' ' && target.matches('button, input[type=checkbox], input[type=color]')))) return
     nav.keyDown(event)
@@ -234,23 +217,10 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       dialog.showModal()
     }
   })
-  control('layout').onclick = () => { cancel(); windows.reset(); rail.reset(); delete workspace.dataset.panels }
-  control('layers').onclick = () => {
-    if (layers.content.getClientRects().length) dismiss()
-    else workspace.dataset.panels = windows.reveal(layers)
-    focus()
-  }
-  function dismiss() {
-    delete workspace.dataset.panels
-  }
-  viewport.addEventListener('pointerdown', dismiss)
+  control('layout').onclick = () => { cancel(); windows.reset(); rail.reset() }
   for (const mode of modes) {
     control(mode).onclick = () => selection.guard(() => {
       nav.select(mode)
-      if (mode === 'selection' || mode === 'figure' || mode === 'fill' || mode === 'pen' || mode === 'eraser') {
-        const pane = windows.reveal(subtools)
-        if (workspace.clientWidth < dockWidth) workspace.dataset.panels = pane
-      } else dismiss()
       focus()
     })
   }
@@ -262,6 +232,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   nav.swap = colors.swap
   let shown: 'fill' | 'figure' | 'selection' | undefined
   nav.update = () => {
+    windows.arrange()
     overview.sync()
     for (const mode of modes) control(mode).setAttribute('aria-pressed', String(nav.mode === mode))
     control('percent').textContent = Math.round(nav.zoom * 100) + '%'
@@ -280,7 +251,7 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
       brushes.brushes.content.hidden = brushes.properties.content.hidden = !!next
       if (next) {
         brushes.cancel()
-        windows.reveal(subtools)
+        windows.activate(subtools)
       }
     }
     get('.active').textContent = selection.active() ? 'Drag inside to move · Outside to rotate · Ctrl + handle to warp'
@@ -306,7 +277,6 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
     resetDocument() {
       cancel()
       dialog.close()
-      dismiss()
       colors.useColor()
     },
     refresh: overview.refresh,

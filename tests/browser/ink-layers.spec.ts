@@ -178,13 +178,15 @@ test('previewing layer opacity changes the drawing only until Escape', async ({ 
   expect((await pixel(page))[3]).toBe(255)
 })
 
-test('a phone opens the right dock independently of brush panels', async ({ page }) => {
+test('a phone shows both docks and keeps the selected layers tab while drawing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 820 })
-  await button(page, 'Navigator and layers').click()
   await expect(host(page).locator('.navigator-paper')).toBeVisible()
-  await expect(host(page).locator('.color-panel')).toBeHidden()
+  await expect(host(page).locator('.color-panel')).toBeVisible()
+  await host(page).getByRole('tab', { name: 'Layers' }).click()
   await button(page, 'Add layer').click()
   await button(page, 'Pen').click()
+  await sheet(page).click()
   await expect(host(page).locator('.color-panel')).toBeVisible()
-  await expect(host(page).locator('.layer-panel')).toBeHidden()
+  await expect(host(page).locator('.layer-panel')).toBeVisible()
+  await expect(button(page, 'Layer 2')).toHaveAttribute('aria-pressed', 'true')
 })

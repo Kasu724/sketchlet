@@ -1,5 +1,5 @@
-// Leave at least 500px for the sheet between two 320px docks and the tool rail.
-export const dockWidth = 1200
+// Below this width the two docks share a row under the drawing area.
+export const dockWidth = 500
 
 // Round both dimensions to device pixels. At fractional scaling a repeating
 // CSS gradient can otherwise rasterize adjacent lines at different weights.

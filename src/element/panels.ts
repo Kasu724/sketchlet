@@ -60,7 +60,31 @@ ${paneBarStyles}
   .workspace[data-split] .dock { max-width:min(50cqw - 130px, 30cqw) }
 }
 @container (width < ${dockWidth}px) {
-  .pane.dock { position:absolute }
+  .workspace {
+    display:grid; grid-template-columns:auto auto minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) clamp(76px, 100cqh - 145px, min(52cqh, 360px));
+  }
+  .stage { grid-area:1 / 2 / 2 / 4; min-height:0 }
+  .pane.dock { min-width:0; min-height:0; border-top:1px solid var(--line) }
+  .dock:where(.left) {
+    grid-area:2 / 2; --available:calc(100cqw - var(--mobile-rail));
+    width:clamp(96px, var(--lower-width, var(--available) * .54), var(--available) - 96px);
+  }
+  .dock:where(.right) { grid-area:2 / 3; width:auto }
+  .workspace:has(.right:is([hidden],[data-collapsed])) { grid-template-columns:auto minmax(0,1fr) auto }
+  .workspace:has(.right:is([hidden],[data-collapsed])) .left:not([data-collapsed]) { width:auto }
+  .workspace:not(:has(.dock:not([hidden],[data-collapsed]))) { grid-template-rows:minmax(0,1fr) 22px }
+  .workspace:has(.dock:is([hidden],[data-collapsed])) :is(.dock > .resize,.dock .pane-grip) { display:none }
+  .dock .panel [role=tablist] { max-width:calc(100% - 4px) }
+  .dock .panel [role=tablist]:has(:nth-child(3)) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%
+  }
+  .dock [role=tab] { padding-inline:3px; font-size:11px }
+  .dock .wheel-space { min-height:78px; margin-top:4px }
+  .dock .readout { padding:4px; gap:3px }
+  .dock .layer-actions { gap:0; padding-inline:1px }
+  .dock .layer-actions button { min-width:22px; width:24px }
+  .dock .layer-opacity { padding-inline:4px }
 }
 .drop:is([data-target=tab], [data-target=seam], [data-target=body]) { border:0 }
 .drop:is([data-target=tab], [data-target=seam]) { background:#ff3038 }
@@ -96,6 +120,8 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
   root.append(ghost)
 
   const groups = new Set<Group>()
+  let stacked = false
+  let customized = false
   let moving: Drag | undefined
   const dock = (side: Side) => side === 'left' ? left : right
 
@@ -128,10 +154,16 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
   function resizeWidth(element: HTMLElement, west: boolean, rect: DOMRect, area: DOMRect, dx: number) {
     const x = rect.left - area.left
     const free = floating(element)
-    const max = root.clientWidth < dockWidth ? area.width - 50 :
-      root.hasAttribute('data-split') ? Math.min(area.width / 2 - 130, area.width * .3) : Math.min(area.width - 300, area.width * .58)
+    if (!free && root.clientWidth < dockWidth) {
+      // The inner edges of the two lower panes control the same divider.
+      const tools = root.querySelector<HTMLElement>('.tools-pane')!.offsetWidth
+      const divider = (west ? x - tools : rect.width) + dx
+      left.style.setProperty('--lower-width', clamp(divider, 96, area.width - tools - 96) + 'px')
+      return
+    }
+    const max = root.hasAttribute('data-split') ? Math.min(area.width / 2 - 130, area.width * .3) : Math.min(area.width - 300, area.width * .58)
     const limit = free ? (west ? x + rect.width : area.width - x) : max
-    const width = clamp(rect.width + (west ? -dx : dx), 205, limit)
+    const width = clamp(rect.width + (west ? -dx : dx), free ? 205 : 120, limit)
     element.style.setProperty('--pane-width', width + 'px')
     if (free && west) element.style.setProperty('--x', x + rect.width - width + 'px')
   }
@@ -149,6 +181,7 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
   // A splitter redistributes only its neighbors' shares. The same shares
   // remain valid when the pane moves, changes height or shows a different tab.
   function split(upper: HTMLElement, lower: HTMLElement, startY: number) {
+    const wasCustomized = customized
     const upperGrow = upper.style.flexGrow, lowerGrow = lower.style.flexGrow
     const weight = Number(upperGrow) + Number(lowerGrow)
     const height = upper.getBoundingClientRect().height
@@ -156,9 +189,14 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
     // The divider borders are outside the space distributed by flex-grow.
     const border = upper.offsetHeight - upper.clientHeight
     return {
-      restore() { upper.style.flexGrow = upperGrow; lower.style.flexGrow = lowerGrow },
+      restore() {
+        customized = wasCustomized
+        upper.style.flexGrow = upperGrow
+        lower.style.flexGrow = lowerGrow
+      },
       update(_x: number, y: number) {
         if (total <= 2 * minPanelHeight) return
+        customized = true
         const next = clamp(height + y - startY, minPanelHeight, total - minPanelHeight)
         const share = weight * (next - border) / (total - 2 * border)
         upper.style.flexGrow = String(share)
@@ -180,12 +218,16 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
         return
       }
       const initial = element.style.cssText
+      const lowerWidth = left.style.getPropertyValue('--lower-width')
       const area = root.getBoundingClientRect()
       const rect = element.getBoundingClientRect()
       const y = rect.top - area.top
       sizing = {
         pointer: pointerId, handle,
-        restore() { element.style.cssText = initial },
+        restore() {
+          element.style.cssText = initial
+          left.style.setProperty('--lower-width', lowerWidth)
+        },
         update(cx, cy) {
           const dx = cx - clientX, dy = cy - clientY
           if (edge.includes('e') || edge === 'w') {
@@ -250,6 +292,7 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
   }
 
   function move(drag: Drag, target: Drop) {
+    customized = true
     const { group, panel, kind } = drag
     const source = paneOf(group)
     if (kind === 'pane') {
@@ -495,28 +538,46 @@ export function panels(root: HTMLElement, initial: { tabs: Panel[]; weight: numb
     if (event.key === 'Escape') cancel()
   })
 
-  function reset() {
-    cancel()
+  // Keep the full list of tabs on short dock rows. Never rebuild a layout
+  // after the user has moved a panel or customized a vertical split.
+  function arrange(reset = false) {
+    const width = root.clientWidth
+    if (!reset && (moving || sizing || customized || !width)) return
+    const narrow = width > 0 && width < dockWidth
+    if (!reset && narrow === stacked) return
+    stacked = narrow
+    const previous = reset ? [] : [...groups].map(group => group.active)
     for (const group of groups) group.frame.remove()
     groups.clear()
+    const layout = stacked ? (['left', 'right'] as const).map(side => ({
+      side, weight: 1, tabs: initial.filter(group => (group.side ?? 'left') === side).flatMap(group => group.tabs),
+    })) : initial
+    for (const { tabs, weight, side = 'left' } of layout) {
+      if (reset) for (const tab of tabs) tab.content.scrollTop = 0
+      const group = make([...tabs], weight)
+      body(dock(side)).append(group.frame)
+      const active = tabs.find(tab => previous.includes(tab))
+      if (active) activate(group, active)
+    }
+    clean()
+  }
+
+  function reset() {
+    cancel()
+    customized = false
+    left.style.removeProperty('--lower-width')
     for (const pane of [left, right]) {
       collapsePane(pane, false)
       pane.style.removeProperty('--pane-width')
     }
-    for (const { tabs, weight, side = 'left' } of initial) {
-      for (const tab of tabs) tab.content.scrollTop = 0
-      body(dock(side)).append(make([...tabs], weight).frame)
-    }
-    clean()
+    arrange(true)
   }
   reset()
-  return { reset, cancel, reveal(panel: Panel) {
+  return { reset, cancel, arrange, activate(panel: Panel) {
     for (const group of groups) {
       if (group.panels.includes(panel)) {
-        const pane = paneOf(group)
-        collapsePane(pane, false)
         activate(group, panel)
-        return pane === right ? 'right' : 'show'
+        return
       }
     }
   } }

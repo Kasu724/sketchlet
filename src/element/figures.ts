@@ -85,7 +85,7 @@ export type CommitFigure = (points: Sample[], color: string, size: number, opaci
 
 export function figureTools(
   host: SketchletCanvas, nav: Navigation, canvas: HTMLCanvasElement, viewport: HTMLElement,
-  commit: CommitFigure, dismiss: () => void,
+  commit: CommitFigure,
 ) {
   const content = document.createElement('div')
   const shapes = Object.keys(icons) as Shape[]
@@ -152,7 +152,7 @@ export function figureTools(
     nav.update()
   }
   shapes.forEach((name, i) => {
-    buttons[i].onclick = () => { select(name); dismiss(); canvas.focus({ preventScroll: true }) }
+    buttons[i].onclick = () => { select(name); canvas.focus({ preventScroll: true }) }
   })
   const sideCount = () => Math.min(12, Math.max(3, Math.round(sides.valueAsNumber || 5)))
   sides.onchange = () => { sides.value = String(sideCount()) }

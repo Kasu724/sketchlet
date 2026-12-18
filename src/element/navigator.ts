@@ -3,7 +3,8 @@ import type { Action, Navigation } from './navigation.js'
 
 export const navigatorStyles = `
 .navigator {
-  display:grid; grid-template-rows:minmax(32px,1fr) auto; min-width:0; background:var(--surface);
+  display:grid; grid-template-rows:minmax(32px,1fr) auto; grid-template-columns:minmax(0,1fr);
+  min-width:0; background:var(--surface); container-type:inline-size;
 }
 .navigator-preview {
   display:grid; place-items:center; container-type:size; min-height:0; overflow:hidden;
@@ -42,6 +43,13 @@ export const navigatorStyles = `
   .navigator-row input::-moz-range-thumb { width:4px; height:13px; border:0; border-radius:0; background:#c2c7d1 }
 }
 @media (pointer:coarse) { .navigator-row { --target:26px } }
+@container (width < 198px) {
+  .navigator-row { grid-template-columns:repeat(5,minmax(0,1fr)); justify-items:center }
+  .navigator-row input { grid-column:1 / 4 }
+  .navigator-row span { grid-column:4 / 6; justify-self:end }
+  .navigator-row button { width:min(100%,var(--target)) }
+  .navigator-row:first-child button:last-child { grid-column:5 }
+}
 `
 
 export const viewIcons = {

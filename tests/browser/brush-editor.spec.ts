@@ -500,7 +500,6 @@ test('PNG tips can be added, ordered, reused as texture and reset independently 
 
 test('narrow hosts fit dynamics controls and disabling closes both windows', async ({ page }) => {
   await page.setViewportSize({ width:360, height:670 })
-  await host(page).getByRole('button', { name: 'Pen', exact: true }).click()
   await host(page).getByRole('tab', { name: 'Tool Property' }).click()
   await prop(page).getByRole('button', { name:'Sub Tool Detail' }).click()
   const win = editor(page)

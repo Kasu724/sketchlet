@@ -104,6 +104,8 @@ test('a fresh sheet resets document and view while keeping drawing settings and 
     { type: 'stroke', tool: 'pen', color: '#123456', size: 67, brush: { roundness: 18, angle: -30 } },
   ])
   await button(page, 'Eraser').click()
+  await expect(propertyTab).toHaveAttribute('aria-selected', 'true')
+  await host(page).getByRole('tab', { name: 'Sub Tool', exact: true }).click()
   await expect(button(page, 'Soft eraser')).toHaveAttribute('aria-pressed', 'true')
   await expect(host(page).getByLabel('Brush size value')).toHaveValue('91')
 })

@@ -17,13 +17,12 @@ export const railStyles = `
 }
 @container (width < ${dockWidth}px) {
   .workspace { --mobile-rail:clamp(44px,var(--mobile-width,44px),max(44px,min(132px,100cqw - 220px))) }
-  .tools-pane { width:var(--mobile-rail); order:-1 }
+  .tools-pane { width:var(--mobile-rail); grid-area:1 / 1 / 3 / 2; min-height:0 }
   .tools-pane > .pane-bar { cursor:default }
   .tools-pane > .resize { left:auto; right:-3px }
   .tools-pane > .float-edge { display:none }
   .tools-pane[data-side=right] .pane-collapse { transform:none }
-  .pane.dock { max-width:calc(100cqw - var(--mobile-rail) - 6px) }
-  .pane.dock.left { left:var(--mobile-rail) }
+  .workspace:has(.tools-pane[data-collapsed]) { --mobile-rail:24px }
 }
 .rail > button { touch-action:none }
 .rail > button[data-rail-dragging] { opacity:.55; cursor:grabbing }

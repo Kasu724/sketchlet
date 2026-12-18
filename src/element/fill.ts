@@ -88,7 +88,7 @@ function settings(enclose: boolean) {
 }
 
 export function fillTools(host: SketchletCanvas, nav: Navigation, canvas: HTMLCanvasElement,
-  viewport: HTMLElement, actions: FillActions, dismiss: () => void) {
+  viewport: HTMLElement, actions: FillActions) {
   const content = document.createElement('div')
   content.innerHTML = `<div class="fill-list">
     <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 12 9-9 8 8-9 9zM4 12h15M5 2l8 8M20 15q-5 7 0 7t0-7" /></svg>Fill</button>
@@ -129,7 +129,7 @@ export function fillTools(host: SketchletCanvas, nav: Navigation, canvas: HTMLCa
     })
   }
   buttons.forEach((button, i) => {
-    button.onclick = () => { select(i); nav.update(); dismiss(); canvas.focus({ preventScroll: true }) }
+    button.onclick = () => { select(i); nav.update(); canvas.focus({ preventScroll: true }) }
   })
   select(0)
 

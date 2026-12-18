@@ -1,5 +1,3 @@
-import { dockWidth } from './pane-bar.js'
-
 export const studioStyles = `
 :host {
   display:block; min-width:0; height:var(--sketchlet-height, 90vh);
@@ -22,10 +20,13 @@ svg { width:20px; height:20px; stroke:currentColor; stroke-width:1.6; fill:none;
 input:not([type=range],[type=color],[type=checkbox]) { background:#303237; border:1px solid #24252a; border-radius:3px; padding:3px 5px; font-variant-numeric:tabular-nums }
 input[type=range] { cursor:pointer; height:22px }
 input[type=number] { width:61px }
-.workspace { display:flex; height:100%; overflow:hidden; position:relative; user-select:none; --side:clamp(250px, 32cqh, 320px) }
-.stage { flex:1; display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0 }
+.workspace {
+  display:flex; height:100%; overflow:hidden; position:relative; user-select:none;
+  --side:min(clamp(250px,32cqh,320px), max(174px,23cqw));
+}
+.stage { flex:1; display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0; container-type:inline-size }
 .bar, .view-actions, footer, .rail { display:flex; align-items:center; gap:2px; background:var(--base) }
-.bar [data-id=layout] svg, .pane-bar .done { display:none }
+.bar [data-id=layout] svg { display:none }
 .bar { padding:4px 8px; border-bottom:1px solid var(--line); overflow:auto; scrollbar-width:none }
 .bar button { flex:none; padding:0 6px; height:29px; white-space:nowrap }
 .bar svg { width:17px; height:17px }
@@ -92,7 +93,6 @@ input[type=color]::-webkit-color-swatch { border:none }
 }
 .transparent-ink:hover { outline:1px solid white }
 .transparent-ink[aria-pressed=true] { box-shadow:0 0 0 2px var(--blue) }
-[data-id=layers] { display:none }
 .presets { min-height:100% }
 .list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
 .list button { height:clamp(32px, 5cqh, 48px); display:block; border-radius:0; border-right-color:#292a2e; border-bottom-color:#292a2e;
@@ -122,17 +122,7 @@ dialog p { color:#ccd1dc; line-height:1.55 }
 dialog button { float:right; font-size:20px; width:26px }
 dl { display:grid; grid-template-columns:1fr auto; gap:7px 15px }
 dd { text-align:right; margin:0; color:#bbd6ff }
-@container (width < ${dockWidth}px) {
-  [data-id=layers] { display:block }
-  .workspace:not([data-panels=show]) :is(.dock.left,.floating),
-  .workspace:not([data-panels=right]) .dock.right { display:none }
-  .dock { position:absolute; top:0; bottom:0; left:44px; z-index:4; box-shadow:4px 2px 14px #0004 }
-  .dock.right { left:auto; right:0 }
-  .dock:not([data-collapsed]) .pane-bar { flex-basis:34px }
-  .dock:not([data-collapsed]) .pane-bar .done {
-    display:block; color:#e2edff; background:var(--active); margin-inline:8px; padding-inline:10px
-  }
-  .dock .pane-grip { order:1 }
+@container (width < 660px) {
   .bar { padding-inline:5px }
   .bar button { padding:0 5px }
   [data-id=help] { margin:0 4px }
@@ -140,14 +130,18 @@ dd { text-align:right; margin:0; color:#bbd6ff }
   footer span:last-child { display:none }
 }
 /* The same view controls are in Navigator, including on very short screens. */
-@container (width < 660px) {
+@container (width < 540px) {
   .bar .view-actions { display:none }
   .bar button:not([data-id=help]) { min-width:32px; height:32px }
   .bar { gap:clamp(2px,1cqw,8px) }
 }
-@container (width < 390px) {
+@container (width < 280px) {
   .bar [data-id=layout] span { display:none }
   .bar [data-id=layout] svg { display:inline }
+}
+@container (width < 200px) {
+  .bar { padding-inline:1px; gap:1px }
+  .bar button:not([data-id=help]) { min-width:26px; padding-inline:2px }
 }
 @container (height < 330px) {
   .rail button { height:28px }

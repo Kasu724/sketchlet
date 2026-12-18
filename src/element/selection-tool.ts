@@ -136,7 +136,7 @@ export const selectionStyles = `
 `
 
 export function selectionTools(host: SketchletCanvas, nav: Navigation, canvas: HTMLCanvasElement,
-  viewport: HTMLElement, actions: SelectionActions, dismiss: () => void) {
+  viewport: HTMLElement, actions: SelectionActions) {
   const document = canvas.ownerDocument
   const content = document.createElement('div')
   const shapes = Object.keys(icons) as Shape[]
@@ -234,7 +234,6 @@ export function selectionTools(host: SketchletCanvas, nav: Navigation, canvas: H
       actions.guard(() => {
         select(shape)
         nav.update()
-        dismiss()
         canvas.focus({ preventScroll: true })
       })
     }
