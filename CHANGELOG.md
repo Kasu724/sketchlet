@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.0-rc.1 · Local candidate
+
+- Use `newDocument()` to reset the sheet, view, tool and history while keeping brush settings and the panel layout.
+- Set an optional `inputGuard` to lock drawing before an edit or a continuous spray sample.
+- Show panels on demand in workspaces under 1200 px wide. Choose Done or press Escape to return to drawing. On small screens, find zoom, rotation and flip controls in Navigator.
+- Select, move and transform pixels. Clipped strokes and region edits use document version 7. New drawings start with a white Paper layer. Earlier documents still load.
 - Keep drawings reloadable after undoing the first layer edit, even when imported history explicitly names Layer 1.
 - Honor independent size, opacity and flow pressure in Photoshop brushes. Preserve the orientation of Clip Studio Paint tips with an empty thickness control.
 - Sample translucent ink with the current Paper opacity. Keep unfinished hex colors and brush test strokes through editor updates.

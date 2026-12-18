@@ -4,7 +4,7 @@
 
 ## Install from a checkout
 
-After [setting up the repository](../README.md#run-locally), run `npm pack` in its root. Install the resulting archive in your app with `npm install /path/to/sketchlet-0.4.0-rc.1.tgz`, substituting the filename printed by npm. The registry name is provisional.
+After [setting up the repository](../README.md#run-locally), run `npm pack` in its root. Install the resulting archive in your app with `npm install /path/to/sketchlet-0.5.0-rc.1.tgz`, substituting the filename printed by npm. The registry name is provisional.
 
 ```html
 <sketchlet-canvas label="Sketch your idea"></sketchlet-canvas>
@@ -81,6 +81,7 @@ The tag is typed as `SketchletCanvas`. Boolean `disabled` reflects attribute pre
 Sizes are diameters in document units. The entire sketch scales with its container. Changes affect future strokes only. Invalid property assignments for these settings throw TypeError or RangeError. In **Color**, use the wheel, color picker, hex field or individual RGB values. Click a channel to enter a value from 0 to 255. Press Enter to apply it or Escape to cancel.
 
 - `setDisabled(boolean)` locks or unlocks user controls and drawing. Host methods still work. Locking or disconnecting completes any active stroke. Reattaching the same instance retains state.
+- `inputGuard` is an optional synchronous function. Return `false` to lock the element before the next user edit or stationary spray sample. For example, set `pad.inputGuard = () => performance.now() < endTime` for an expiring edit window. Keep the check fast and free of side effects. The host still decides when to take a snapshot. Set a new guard or clear it with `undefined` before unlocking.
 - `getDocument(): SketchDocument` returns an independent plain snapshot. `loadDocument(value: unknown): void` validates and replaces history atomically. Invalid documents throw and preserve the drawing. A valid load replaces any active stroke. Snapshots and PNGs include any active samples.
 - `newDocument(): void` starts a blank sheet with white Paper and a writable Layer 1. It discards active strokes and selections, clears undo and redo, closes temporary panels and dialogs, fits the view and selects the pen with transparent ink turned off. The foreground color, brush presets, panel layout and lock state carry over. Switching from a locked eraser preset restores its saved settings as usual. This emits one `load` change. Use `loadDocument` to replace history while keeping the current view and tool.
 - `undo(): boolean` reverses one operation. `redo(): boolean` restores it. `clear(): boolean` adds an undoable boundary. These methods return false for a no-op. A new edit or a successful document load discards pending redos. The redo stack stays in memory and is excluded from snapshots. When undo or clear finishes an active stroke, a change listener that replaces or edits the history cancels the pending command. Load a document with empty operations for a hard reset.
