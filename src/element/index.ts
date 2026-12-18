@@ -1,4 +1,4 @@
-import { defaultColor, sizes, type ChangeDetail, type ExportOptions, type SketchletCanvas, type Tool } from '../contract.js'
+import { defaultColor, sizes, surface, type ChangeDetail, type ExportOptions, type SketchletCanvas, type Tool } from '../contract.js'
 import { Drawing } from '../core/drawing.js'
 import { hexColor } from '../core/model.js'
 import { Input } from '../core/input.js'
@@ -136,6 +136,16 @@ export function createElementClass(): CustomElementConstructor {
       this.#drawing.loadDocument(value)
       this.#studio.cancel()
       this.#input.discard()
+      this.#changed('load')
+    }
+
+    newDocument() {
+      this.#drawing.loadDocument({ version: 1, ...surface, paper: true, operations: [] })
+      this.#input.discard()
+      this.#navigation.cancel()
+      this.#studio.resetDocument()
+      this.tool = 'pen'
+      this.#navigation.act('reset')
       this.#changed('load')
     }
 

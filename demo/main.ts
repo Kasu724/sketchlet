@@ -1,5 +1,5 @@
 import { registerSketchlet } from 'sketchlet'
-import type { SketchDocument, SketchletCanvas } from 'sketchlet'
+import type { SketchletCanvas } from 'sketchlet'
 
 registerSketchlet()
 
@@ -31,13 +31,7 @@ resetButton.addEventListener('click', () => {
 
 resetDialog.addEventListener('submit', event => {
   if (event.submitter !== confirmReset) return
-  const emptyDocument: SketchDocument = {
-    version: 1,
-    width: 1200,
-    height: 900,
-    operations: [],
-  }
-  pad.loadDocument(emptyDocument)
+  pad.newDocument()
   actionStatus.textContent = pad.disabled ? 'Canvas reset. Drawing is locked.' : 'Canvas reset.'
 })
 

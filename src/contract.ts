@@ -155,6 +155,7 @@ export interface SketchletCanvas extends HTMLElement {
   eraserSize: number
   getDocument(): SketchDocument
   loadDocument(value: unknown): void
+  newDocument(): void
   undo(): boolean
   redo(): boolean
   clear(): boolean

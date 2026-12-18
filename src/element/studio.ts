@@ -287,6 +287,12 @@ export function studio(root: ShadowRoot, host: SketchletCanvas, canvas: HTMLCanv
   let locked: boolean | undefined
   return {
     cancel,
+    resetDocument() {
+      cancel()
+      dialog.close()
+      dismiss()
+      colors.useColor()
+    },
     refresh: overview.refresh,
     cancelShapes() { figures.cancel(); fills.cancel() },
     transparent: colors.transparent,
